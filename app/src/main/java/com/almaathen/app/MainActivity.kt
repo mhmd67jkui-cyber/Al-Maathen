@@ -327,7 +327,7 @@ private fun MainHome() {
         }
     }) { padding ->
         when(selected) {
-            "الرئيسية" -> PrayerHome(padding)
+            "الرئيسية" -> PrayerHome(padding, onNavigate = { selected = it })
             "القرآن" -> QuranScreen(padding)
             "الأذكار" -> AdhkarScreen(padding)
             "القبلة" -> QiblaScreen(padding)
@@ -363,7 +363,7 @@ private fun FlagMapMark() {
 }
 
 @Composable
-private fun PrayerHome(padding: PaddingValues) {
+private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
     val context = LocalContext.current
     var city by remember { mutableStateOf<City?>(cities.first()) }
     var cityMenu by remember { mutableStateOf(false) }
@@ -475,6 +475,18 @@ private fun PrayerHome(padding: PaddingValues) {
                         }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Night)) { Text("جدولة تنبيه الصلاة القادمة") }
                     }
                 }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeFeatureTile("القرآن الكريم", "اقرأ وتدبّر واستمع", Icons.Default.MenuBook, Modifier.weight(1f)) { onNavigate("القرآن") }
+                HomeFeatureTile("الأذكار", "لا يوجد عدّاد إلكتروني", Icons.Default.Star, Modifier.weight(1f)) { onNavigate("الأذكار") }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeFeatureTile("التقويم الهجري", "المناسبات الإسلامية", Icons.Default.CalendarMonth, Modifier.weight(1f)) { onNavigate("التقويم") }
+                HomeFeatureTile("القبلة", "اتجاه الكعبة", Icons.Default.Explore, Modifier.weight(1f)) { onNavigate("القبلة") }
             }
         }
         item {
@@ -852,6 +864,34 @@ private fun HijriCalendarScreen(padding: PaddingValues) {
                 } else Text("يتعذر حساب الموعد حالياً.",color=Cream)
             }},
             confirmButton={TextButton(onClick={selectedEvent=null}) { Text("إغلاق",color=Gold) }})
+    }
+}
+
+@Composable
+private fun HomeFeatureTile(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 112.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1028)),
+        border = BorderStroke(1.dp, Gold.copy(alpha = 0.78f))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, contentDescription = title, tint = Gold, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.height(7.dp))
+            Text(title, color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(subtitle, color = Color(0xFFD7C2E8), fontSize = 10.sp, textAlign = TextAlign.Center)
+        }
     }
 }
 
