@@ -22,6 +22,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -72,6 +73,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Path
@@ -303,15 +307,43 @@ private fun MainHome() {
 }
 
 @Composable
+private fun FlagMapMark() {
+    Canvas(Modifier.size(82.dp,62.dp)) {
+        val map=Path().apply {
+            moveTo(size.width*.08f,size.height*.28f); lineTo(size.width*.20f,size.height*.16f)
+            lineTo(size.width*.36f,size.height*.18f); lineTo(size.width*.48f,size.height*.07f)
+            lineTo(size.width*.61f,size.height*.13f); lineTo(size.width*.72f,size.height*.10f)
+            lineTo(size.width*.82f,size.height*.27f); lineTo(size.width*.94f,size.height*.34f)
+            lineTo(size.width*.87f,size.height*.50f); lineTo(size.width*.91f,size.height*.67f)
+            lineTo(size.width*.76f,size.height*.78f); lineTo(size.width*.68f,size.height*.92f)
+            lineTo(size.width*.52f,size.height*.84f); lineTo(size.width*.39f,size.height*.90f)
+            lineTo(size.width*.29f,size.height*.76f); lineTo(size.width*.16f,size.height*.72f)
+            lineTo(size.width*.11f,size.height*.54f); close()
+        }
+        clipPath(map) {
+            drawRect(Color(0xFFE33D45),size=androidx.compose.ui.geometry.Size(size.width,size.height/3))
+            drawRect(Color(0xFF080808),topLeft=androidx.compose.ui.geometry.Offset(0f,size.height/3),size=androidx.compose.ui.geometry.Size(size.width,size.height/3))
+            drawRect(Color(0xFF168447),topLeft=androidx.compose.ui.geometry.Offset(0f,size.height*2/3),size=androidx.compose.ui.geometry.Size(size.width,size.height/3))
+            drawCircle(Color.White,radius=size.height*.085f,center=androidx.compose.ui.geometry.Offset(size.width*.52f,size.height*.5f))
+            drawCircle(Color(0xFF080808),radius=size.height*.075f,center=androidx.compose.ui.geometry.Offset(size.width*.545f,size.height*.48f))
+            drawCircle(Color.White,radius=size.height*.025f,center=androidx.compose.ui.geometry.Offset(size.width*.59f,size.height*.5f))
+        }
+        drawPath(map,Gold,style=Stroke(width=1.4.dp.toPx()))
+    }
+}
+
+@Composable
 private fun PrayerHome(padding: PaddingValues) {
     val context = LocalContext.current
-    var city by remember { mutableStateOf<City?>(null) }
+    var city by remember { mutableStateOf<City?>(cities.first()) }
     var cityMenu by remember { mutableStateOf(false) }
     var prayers by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showPrevious by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    var iqamaOffset by remember { mutableIntStateOf(context.getSharedPreferences("almaathen", Context.MODE_PRIVATE).getInt("iqama_offset", 15)) }
+    var showIqamaSettings by remember { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
         if (!notifications) error = "لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات التطبيق في الهاتف."
@@ -351,8 +383,12 @@ private fun PrayerHome(padding: PaddingValues) {
                     Text(if(notifications) "التنبيهات مفعلة" else "تفعيل التنبيهات", color = Gold, fontSize = 11.sp)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("☾ المآذن", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text("خريطة ليبيا • علم ليبيا", color = Color(0xFFD7C2E8), fontSize = 11.sp)
+                    Text("☾ المآذن", color = Gold, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    Text("مواقيت الصلاة • الذكر • القرآن", color = Color(0xFFD7C2E8), fontSize = 10.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FlagMapMark()
+                    Text("ليبيا", color = Color(0xFFD7C2E8), fontSize = 10.sp)
                 }
                 TextButton(onClick = { cityMenu = true }) { Text(city?.name ?: "اختر المدينة", color = Gold) }
                 DropdownMenu(expanded = cityMenu, onDismissRequest = { cityMenu = false }) {
@@ -402,9 +438,28 @@ private fun PrayerHome(padding: PaddingValues) {
                 }
             }
         }
+        item {
+            Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Purple),border=BorderStroke(1.dp,Gold.copy(alpha=.5f))) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("موعد الإقامة",color=Gold,fontSize=19.sp,fontWeight=FontWeight.Bold)
+                    Text("الإقامة بعد الأذان بـ $iqamaOffset دقيقة",color=Cream,fontSize=17.sp)
+                    Text("اضبط المدة وفق مسجدك؛ وقت الإقامة يختلف من مسجد لآخر.",color=Color(0xFFD7C2E8),fontSize=12.sp)
+                    TextButton(onClick={showIqamaSettings=true}) { Text("تعديل مدة الإقامة",color=Gold) }
+                }
+            }
+        }
         item { FeaturePanel("تنبيهات الصلاة", "يمكن جدولة تنبيه الصلاة القادمة بعد اختيار المدينة. يتطلب ظهور التنبيه السماح بإشعارات التطبيق.") }
         item { Text("المواقيت من خدمة AlAdhan عبر الإنترنت؛ لا تُعرض مواقيت بديلة مختلقة عند انقطاع الشبكة.", color = Color(0xFFBDAACD), fontSize = 11.sp, textAlign = TextAlign.Center) }
     }
+    if(showIqamaSettings) AlertDialog(onDismissRequest={showIqamaSettings=false},containerColor=Purple,
+        title={Text("مدة الإقامة بعد الأذان",color=Gold)},
+        text={Column {
+            Text("$iqamaOffset دقيقة",color=Cream,fontSize=22.sp,fontWeight=FontWeight.Bold)
+            Slider(value=iqamaOffset.toFloat(),onValueChange={iqamaOffset=it.toInt()},valueRange=0f..60f,steps=11)
+            Text("هذا إعداد عام للتطبيق وليس موعداً رسمياً من المسجد.",color=Color(0xFFD7C2E8),fontSize=12.sp)
+        }},
+        confirmButton={TextButton(onClick={context.getSharedPreferences("almaathen",Context.MODE_PRIVATE).edit().putInt("iqama_offset",iqamaOffset).apply();showIqamaSettings=false}) { Text("حفظ",color=Gold) }},
+        dismissButton={TextButton(onClick={showIqamaSettings=false}) { Text("إلغاء",color=Cream) }})
 }
 
 @Composable
