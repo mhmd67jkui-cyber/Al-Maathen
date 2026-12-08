@@ -667,48 +667,70 @@ private fun AdhkarScreen(padding: PaddingValues) {
 private fun QiblaScreen(padding: PaddingValues) {
     var city by remember { mutableStateOf(cities.first()) }
     var azimuth by remember { mutableFloatStateOf(0f) }
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val manager = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
-    val sensor = remember { manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
-    DisposableEffect(lifecycleOwner, sensor) {
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                val rotation = FloatArray(9)
-                val orientation = FloatArray(3)
-                SensorManager.getRotationMatrixFromVector(rotation, event.values)
-                SensorManager.getOrientation(rotation, orientation)
-                azimuth = (Math.toDegrees(orientation[0].toDouble()).toFloat() + 360f) % 360f
+    val context=LocalContext.current
+    val lifecycleOwner=LocalLifecycleOwner.current
+    val manager=remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor=remember { manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
+    DisposableEffect(lifecycleOwner,sensor) {
+        val listener=object:SensorEventListener {
+            override fun onSensorChanged(event:SensorEvent) {
+                val rotation=FloatArray(9); val orientation=FloatArray(3)
+                SensorManager.getRotationMatrixFromVector(rotation,event.values)
+                SensorManager.getOrientation(rotation,orientation)
+                azimuth=(Math.toDegrees(orientation[0].toDouble()).toFloat()+360f)%360f
             }
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int) {}
         }
-        val observer = LifecycleEventObserver { _, event ->
-            if(event == Lifecycle.Event.ON_RESUME && sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
-            if(event == Lifecycle.Event.ON_PAUSE) manager.unregisterListener(listener)
+        val observer=LifecycleEventObserver { _,event ->
+            if(event==Lifecycle.Event.ON_RESUME && sensor!=null) manager.registerListener(listener,sensor,SensorManager.SENSOR_DELAY_UI)
+            if(event==Lifecycle.Event.ON_PAUSE) manager.unregisterListener(listener)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer); manager.unregisterListener(listener) }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer);manager.unregisterListener(listener) }
     }
-    val target = qiblaBearing(city.latitude, city.longitude)
-    val direction = (target - azimuth + 360f) % 360f
-    Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text("اتجاه القبلة", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(14.dp))
-        var expanded by remember { mutableStateOf(false) }
+    val target=qiblaBearing(city.latitude,city.longitude)
+    val direction=(target-azimuth+360f)%360f
+    var cityMenu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(padding).padding(horizontal=22.dp,vertical=18.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        Text("اتجاه القبلة",color=Gold,fontSize=28.sp,fontWeight=FontWeight.Bold)
         Box {
-            OutlinedButton(onClick = { expanded = true }) { Text(city.name, color = Gold) }
-            DropdownMenu(expanded, { expanded = false }) {
-                cities.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { city = c; expanded = false }) }
+            OutlinedButton(onClick={cityMenu=true},shape=RoundedCornerShape(24.dp)) { Text(city.name,color=Gold) }
+            DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
+                cities.forEach { c -> DropdownMenuItem(text={Text(c.name)},onClick={city=c;cityMenu=false}) }
             }
         }
-        Spacer(Modifier.height(28.dp))
-        Box(Modifier.size(220.dp).background(Purple, RoundedCornerShape(110.dp)), contentAlignment = Alignment.Center) {
-            Text("🕋", fontSize = 42.sp)
-            Text("▲", color = Gold, fontSize = 54.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp).rotate(direction))
+        Box(Modifier.size(290.dp).background(Color(0xFF160B22),RoundedCornerShape(160.dp)),contentAlignment=Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+                val center=androidx.compose.ui.geometry.Offset(size.width/2,size.height/2)
+                val radius=size.minDimension*.47f
+                drawCircle(Gold.copy(alpha=.85f),radius=radius,center=center,style=Stroke(2.dp.toPx()))
+                drawCircle(PurpleLight,radius=radius*.78f,center=center,style=Stroke(1.dp.toPx()))
+                for(i in 0 until 36) {
+                    val angle=i*10.0*PI/180.0
+                    val outer=radius*.94f
+                    val inner=if(i%3==0) radius*.82f else radius*.88f
+                    val start=androidx.compose.ui.geometry.Offset(center.x+(inner*cos(angle)).toFloat(),center.y+(inner*sin(angle)).toFloat())
+                    val end=androidx.compose.ui.geometry.Offset(center.x+(outer*cos(angle)).toFloat(),center.y+(outer*sin(angle)).toFloat())
+                    drawLine(if(i%3==0) Gold else Color(0xFF927BA4),start,end,strokeWidth=if(i%3==0) 2.dp.toPx() else 1.dp.toPx())
+                }
+                val a=(direction-90f)*PI/180.0
+                val tip=androidx.compose.ui.geometry.Offset(center.x+(radius*.67f*cos(a)).toFloat(),center.y+(radius*.67f*sin(a)).toFloat())
+                val tail=androidx.compose.ui.geometry.Offset(center.x-(radius*.23f*cos(a)).toFloat(),center.y-(radius*.23f*sin(a)).toFloat())
+                drawLine(Gold,tail,tip,strokeWidth=5.dp.toPx())
+                drawCircle(Gold,radius=5.dp.toPx(),center=center)
+            }
+            Text("🕋",fontSize=40.sp)
+            Text("N",color=Color(0xFFD7C2E8),fontSize=12.sp,modifier=Modifier.align(Alignment.TopCenter).padding(top=17.dp))
         }
-        Spacer(Modifier.height(22.dp))
-        Text("اتجه نحو القبلة بزاوية ${target.toInt()}° من الشمال", color = Cream, fontSize = 17.sp, textAlign = TextAlign.Center)
-        Text(if(sensor == null) "جهازك لا يحتوي على مستشعر اتجاه؛ استخدم زاوية القبلة يدوياً." else "حرّك الهاتف بشكل أفقي وابتعد عن مصادر التشويش المغناطيسي.", color = Color(0xFFD7C2E8), textAlign = TextAlign.Center, fontSize = 12.sp)
+        Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Purple),border=BorderStroke(1.dp,Gold.copy(alpha=.6f)),shape=RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Text("${target.toInt()}°",color=Gold,fontSize=34.sp,fontWeight=FontWeight.Bold)
+                Text("زاوية القبلة من الشمال",color=Cream,fontSize=14.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(if(sensor==null) "لا يتوفر مستشعر اتجاه في الجهاز؛ استخدم زاوية القبلة كدليل يدوي." else "اتبع المؤشر الذهبي وحرّك الهاتف أفقياً حتى يستقر.",color=Color(0xFFD7C2E8),fontSize=12.sp,textAlign=TextAlign.Center)
+                Text("اتجاه الهاتف الحالي: ${azimuth.toInt()}°",color=Color(0xFFD7C2E8),fontSize=11.sp)
+            }
+        }
     }
 }
 
