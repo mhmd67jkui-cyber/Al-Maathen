@@ -1,5 +1,14 @@
 package com.almaathen.app
 
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,18 +22,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,11 +39,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.chrono.HijrahDate
+import java.time.format.DateTimeFormatter
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
 
 private val Night = Color(0xFF090511)
 private val Purple = Color(0xFF21102F)
@@ -45,31 +79,141 @@ private val PurpleLight = Color(0xFF35164D)
 private val Gold = Color(0xFFE9BD61)
 private val Cream = Color(0xFFFFF4DE)
 
+private data class City(val name: String, val latitude: Double, val longitude: Double)
+private val cities = listOf(
+    City("الأبيار", 32.1900, 20.5960),
+    City("بنغازي", 32.1167, 20.0667),
+    City("طرابلس", 32.8872, 13.1913),
+    City("البيضاء", 32.7627, 21.7551),
+    City("درنة", 32.7670, 22.6367),
+    City("مصراتة", 32.3754, 15.0925),
+    City("سبها", 27.0377, 14.4283),
+    City("طبرق", 32.0836, 23.9764)
+)
+private data class PrayerTime(val name: String, val time: String, val millis: Long)
+private data class Surah(val number: Int, val name: String, val englishName: String, val ayahs: Int)
+private data class Ayah(val number: Int, val text: String, val audio: String?)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createPrayerChannel()
         setContent { AlMaathenApp() }
     }
+}
+
+class PrayerAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prayer = intent.getStringExtra("prayer") ?: "الصلاة"
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel("prayer_times", "تنبيهات الصلاة", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val notification = NotificationCompat.Builder(context, "prayer_times")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("حان وقت $prayer")
+            .setContentText("حيّ على الصلاة")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(prayer.hashCode(), notification)
+    }
+}
+
+private fun Context.createPrayerChannel() {
+    if (Build.VERSION.SDK_INT >= 26) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(NotificationChannel("prayer_times", "تنبيهات الصلاة", NotificationManager.IMPORTANCE_HIGH))
+    }
+}
+
+private fun schedulePrayerNotification(context: Context, prayer: PrayerTime) {
+    val intent = Intent(context, PrayerAlarmReceiver::class.java).putExtra("prayer", prayer.name)
+    val pending = PendingIntent.getBroadcast(
+        context, prayer.name.hashCode(), intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, prayer.millis, pending)
+}
+
+private suspend fun fetchPrayerTimes(city: City): List<PrayerTime> = withContext(Dispatchers.IO) {
+    val timestamp = System.currentTimeMillis() / 1000
+    val url = URL("https://api.aladhan.com/v1/timings/$timestamp?latitude=${city.latitude}&longitude=${city.longitude}&method=5")
+    val connection = (url.openConnection() as HttpURLConnection).apply {
+        connectTimeout = 10000
+        readTimeout = 10000
+        requestMethod = "GET"
+    }
+    try {
+        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        if (json.optInt("code") != 200) error("تعذر الحصول على مواقيت الصلاة")
+        val timings = json.getJSONObject("data").getJSONObject("timings")
+        val names = listOf("الفجر" to "Fajr", "الظهر" to "Dhuhr", "العصر" to "Asr", "المغرب" to "Maghrib", "العشاء" to "Isha")
+        val now = Calendar.getInstance()
+        names.map { (arabic, key) ->
+            val raw = timings.getString(key).substringBefore(" ").trim()
+            val parts = raw.split(":")
+            val c = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, parts[0].toInt())
+                set(Calendar.MINUTE, parts[1].toInt())
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            PrayerTime(arabic, raw, c.timeInMillis)
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private suspend fun fetchSurahs(): List<Surah> = withContext(Dispatchers.IO) {
+    val connection = URL("https://api.alquran.cloud/v1/surah").openConnection() as HttpURLConnection
+    connection.connectTimeout = 10000
+    connection.readTimeout = 12000
+    try {
+        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val arr = root.getJSONArray("data")
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Surah(o.getInt("number"), o.getString("name"), o.getString("englishName"), o.getInt("numberOfAyahs"))
+        }
+    } finally { connection.disconnect() }
+}
+
+private suspend fun fetchAyahs(number: Int): List<Ayah> = withContext(Dispatchers.IO) {
+    val connection = URL("https://api.alquran.cloud/v1/surah/$number/editions/quran-uthmani,ar.alafasy").openConnection() as HttpURLConnection
+    connection.connectTimeout = 10000
+    connection.readTimeout = 15000
+    try {
+        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val editions = root.getJSONArray("data")
+        val textArray = editions.getJSONObject(0).getJSONArray("ayahs")
+        val audioArray = editions.getJSONObject(1).getJSONArray("ayahs")
+        (0 until textArray.length()).map { i ->
+            val t = textArray.getJSONObject(i)
+            val a = audioArray.getJSONObject(i)
+            Ayah(t.getInt("numberInSurah"), t.getString("text"), a.optString("audio").takeIf { it.isNotBlank() && it != "null" })
+        }
+    } finally { connection.disconnect() }
+}
+
+private fun qiblaBearing(latitude: Double, longitude: Double): Float {
+    val kaabaLat = 21.4225 * PI / 180.0
+    val kaabaLon = 39.8262 * PI / 180.0
+    val lat = latitude * PI / 180.0
+    val lon = longitude * PI / 180.0
+    val dLon = kaabaLon - lon
+    val y = sin(dLon)
+    val x = cos(lat) * kotlin.math.tan(kaabaLat) - sin(lat) * cos(dLon)
+    return ((atan2(y, x) * 180.0 / PI + 360.0) % 360.0).toFloat()
 }
 
 @Composable
 private fun AlMaathenApp() {
     var showWelcome by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        delay(2600)
-        showWelcome = false
-    }
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Gold,
-            secondary = Color(0xFFB78BE0),
-            background = Night,
-            surface = Purple,
-            onPrimary = Night,
-            onBackground = Cream,
-            onSurface = Cream
-        )
-    ) {
+    LaunchedEffect(Unit) { delay(1800); showWelcome = false }
+    MaterialTheme(colorScheme = darkColorScheme(primary = Gold, secondary = Color(0xFFB78BE0), background = Night, surface = Purple, onPrimary = Night, onBackground = Cream, onSurface = Cream)) {
         if (showWelcome) WelcomeScreen() else MainHome()
     }
 }
@@ -77,45 +221,20 @@ private fun AlMaathenApp() {
 @Composable
 private fun WelcomeScreen() {
     val transition = rememberInfiniteTransition(label = "welcome-spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spinner-angle"
-    )
-    Box(
-        modifier = Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF08051A), Color(0xFF1C0B31), Night))
-        ).padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
+    val angle by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1050, easing = LinearEasing), RepeatMode.Restart), label = "spinner-angle")
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF08051A), Color(0xFF1C0B31), Night))).padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("☾", color = Gold, fontSize = 54.sp)
             Text("المآذن", color = Gold, fontSize = 42.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Text("مرحباً بك في تطبيق المآذن", color = Cream, fontSize = 20.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(14.dp))
-            Text(
-                "نسأل الله أن يتقبّل هذا العمل، وأن يجعله خالصاً لوجهه الكريم",
-                color = Color(0xFFD9C9E8), fontSize = 13.sp, textAlign = TextAlign.Center
-            )
+            Text("نسأل الله أن يتقبّل هذا العمل، وأن يجعله خالصاً لوجهه الكريم", color = Color(0xFFD9C9E8), fontSize = 13.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(26.dp))
-            Text(
-                "﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا ﴾",
-                color = Gold, fontSize = 17.sp, textAlign = TextAlign.Center, lineHeight = 30.sp
-            )
+            Text("﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا ﴾", color = Gold, fontSize = 17.sp, textAlign = TextAlign.Center, lineHeight = 30.sp)
             Text("سورة النساء • الآية 103", color = Color(0xFFC9B7D7), fontSize = 12.sp)
             Spacer(Modifier.height(34.dp))
-            CircularProgressIndicator(
-                progress = { 0.78f },
-                modifier = Modifier.size(54.dp).rotate(angle),
-                color = Gold,
-                trackColor = PurpleLight,
-                strokeWidth = 4.dp
-            )
+            CircularProgressIndicator(progress = { 0.78f }, modifier = Modifier.size(54.dp).rotate(angle), color = Gold, trackColor = PurpleLight, strokeWidth = 4.dp)
             Spacer(Modifier.height(18.dp))
             Text("محمد البدري", color = Cream, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -125,147 +244,289 @@ private fun WelcomeScreen() {
 @Composable
 private fun MainHome() {
     var selected by remember { mutableStateOf("الرئيسية") }
-    var showPrevious by remember { mutableStateOf(false) }
-    val nav = listOf("الرئيسية", "القرآن", "الأذكار", "المزيد")
-    Scaffold(
-        containerColor = Night,
-        bottomBar = {
-            NavigationBar(containerColor = Color(0xFF130B20), contentColor = Gold) {
-                nav.forEach { item ->
-                    NavigationBarItem(
-                        selected = selected == item,
-                        onClick = { selected = item },
-                        label = { Text(item, fontSize = 11.sp) },
-                        icon = {
-                            Icon(
-                                when (item) {
-                                    "الرئيسية" -> Icons.Default.Home
-                                    "القرآن" -> Icons.Default.MenuBook
-                                    "الأذكار" -> Icons.Default.Star
-                                    else -> Icons.Default.MoreHoriz
-                                }, contentDescription = item
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Gold,
-                            selectedTextColor = Gold,
-                            indicatorColor = PurpleLight,
-                            unselectedIconColor = Color.LightGray,
-                            unselectedTextColor = Color.LightGray
-                        )
-                    )
-                }
+    val nav = listOf("الرئيسية", "القرآن", "الأذكار", "القبلة", "التقويم")
+    Scaffold(containerColor = Night, bottomBar = {
+        NavigationBar(containerColor = Color(0xFF130B20), contentColor = Gold) {
+            nav.forEach { item ->
+                NavigationBarItem(selected = selected == item, onClick = { selected = item }, label = { Text(item, fontSize = 10.sp) },
+                    icon = { Icon(when(item) { "الرئيسية" -> Icons.Default.Home; "القرآن" -> Icons.Default.MenuBook; "الأذكار" -> Icons.Default.Star; "القبلة" -> Icons.Default.Explore; else -> Icons.Default.CalendarMonth }, contentDescription = item) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Gold, selectedTextColor = Gold, indicatorColor = PurpleLight, unselectedIconColor = Color.LightGray, unselectedTextColor = Color.LightGray))
             }
         }
-    ) { padding ->
-        when (selected) {
-            "الرئيسية" -> HomeContent(
-                padding = padding,
-                showPrevious = showPrevious,
-                onPrayerCardClick = { showPrevious = !showPrevious }
-            )
-            "القرآن" -> SimpleSection("القرآن الكريم", "فهرس السور والقراءة والتلاوات ستُربط بمحتوى قرآني موثوق.")
-            "الأذكار" -> SimpleSection("الأذكار", "أذكار يومية ومناسبات للقراءة. لا توجد سبحة أو أداة عدّ إلكترونية.")
-            else -> SimpleSection("المزيد", "القبلة • التقويم الهجري • المفضلة • الإعدادات والتنبيهات")
+    }) { padding ->
+        when(selected) {
+            "الرئيسية" -> PrayerHome(padding)
+            "القرآن" -> QuranScreen(padding)
+            "الأذكار" -> AdhkarScreen(padding)
+            "القبلة" -> QiblaScreen(padding)
+            else -> HijriCalendarScreen(padding)
         }
     }
 }
 
 @Composable
-private fun HomeContent(padding: PaddingValues, showPrevious: Boolean, onPrayerCardClick: () -> Unit) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+private fun PrayerHome(padding: PaddingValues) {
+    val context = LocalContext.current
+    var city by remember { mutableStateOf<City?>(null) }
+    var cityMenu by remember { mutableStateOf(false) }
+    var prayers by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var showPrevious by remember { mutableStateOf(false) }
+    var notifications by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while(true) { now = System.currentTimeMillis(); delay(1000) } }
+    LaunchedEffect(city) {
+        val selectedCity = city ?: return@LaunchedEffect
+        loading = true; error = null
+        try { prayers = fetchPrayerTimes(selectedCity) } catch (e: Exception) { error = "تعذر جلب المواقيت. تحقق من الإنترنت."; prayers = emptyList() }
+        loading = false
+    }
+    val next = prayers.firstOrNull { it.millis > now } ?: prayers.firstOrNull()
+    val previous = prayers.lastOrNull { it.millis <= now } ?: prayers.lastOrNull()
+    val target = if(showPrevious) previous else next
+    val delta = target?.let { kotlin.math.abs(it.millis - now) / 1000L } ?: 0L
+    val duration = "%02d:%02d:%02d".format(delta/3600, (delta%3600)/60, delta%60)
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Notifications, contentDescription = "التنبيهات", tint = Gold)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("☾  المآذن", color = Gold, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text("ليبيا", color = Color(0xFFD7C2E8), fontSize = 12.sp)
+                TextButton(onClick = { notifications = !notifications }) {
+                    Icon(if(notifications) Icons.Default.NotificationsActive else Icons.Default.Notifications, null, tint = Gold)
+                    Text(if(notifications) "التنبيهات مفعلة" else "تفعيل التنبيهات", color = Gold, fontSize = 11.sp)
                 }
-                Icon(Icons.Default.Settings, contentDescription = "الإعدادات", tint = Gold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("☾ المآذن", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("خريطة ليبيا • علم ليبيا", color = Color(0xFFD7C2E8), fontSize = 11.sp)
+                }
+                TextButton(onClick = { cityMenu = true }) { Text(city?.name ?: "اختر المدينة", color = Gold) }
+                DropdownMenu(expanded = cityMenu, onDismissRequest = { cityMenu = false }) {
+                    cities.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { city = c; cityMenu = false }) }
+                }
             }
         }
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = Purple),
-                border = BorderStroke(1.dp, Gold)
-            ) {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Purple), border = BorderStroke(1.dp, Gold)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (showPrevious) "الصلاة السابقة" else "الصلاة القادمة", color = Cream, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (showPrevious) "—" else "— : —", color = Gold, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (showPrevious) "اضبط الموقع لعرض الصلاة السابقة والوقت المنقضي" else "اضبط الموقع وطريقة الحساب لعرض العدّ التنازلي",
-                        color = Color(0xFFD6C5E3), fontSize = 12.sp, textAlign = TextAlign.Center
-                    )
-                    TextButton(onClick = onPrayerCardClick) {
-                        Text(if (showPrevious) "عرض الصلاة القادمة" else "عرض الصلاة السابقة", color = Gold)
-                    }
+                    Text(if(showPrevious) "الصلاة السابقة" else "الصلاة القادمة", color = Cream, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(target?.name ?: "اختر مدينتك أولاً", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text(if(target == null) "لا نعرض مواقيت تخمينية" else if(showPrevious) "منذ دخول الوقت: $duration" else "الوقت المتبقي: $duration", color = Color(0xFFD6C5E3), fontSize = 13.sp)
+                    TextButton(onClick = { showPrevious = !showPrevious }) { Text(if(showPrevious) "عرض الصلاة القادمة" else "عرض الصلاة السابقة", color = Gold) }
                     HorizontalDivider(color = Color(0xFF76558B))
-                    listOf("الفجر", "الظهر", "العصر", "المغرب", "العشاء").forEach { prayer ->
+                    if(loading) CircularProgressIndicator(color = Gold)
+                    prayers.forEach { p ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("—:—", color = Gold, fontWeight = FontWeight.SemiBold)
-                            Text(prayer, color = Cream)
+                            Text(p.time, color = Gold, fontWeight = FontWeight.SemiBold)
+                            Text(p.name, color = Cream)
                         }
                     }
+                    if(error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 12.sp)
+                    if(city != null && prayers.isEmpty() && !loading) Text("لا توجد بيانات مواقيت متاحة حالياً.", color = Cream)
+                    if(notifications && next != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            try { schedulePrayerNotification(context, next); error = "تمت جدولة التنبيه القادم. اسمح بالإشعارات من إعدادات الهاتف." }
+                            catch (_: Exception) { error = "تعذر جدولة التنبيه على هذا الجهاز." }
+                        }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Night)) { Text("جدولة تنبيه الصلاة القادمة") }
+                    }
                 }
             }
         }
-        item {
-            FeatureCard("القرآن الكريم", "قراءة القرآن الكريم والتلاوات", Icons.Default.MenuBook)
-        }
-        item {
-            FeatureCard("الأذكار", "أذكار يومية للقراءة • العدّ بالأصابع", Icons.Default.Star)
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FeatureCard("التقويم الهجري", "المناسبات الإسلامية", Icons.Default.CalendarMonth, Modifier.weight(1f))
-                FeatureCard("القبلة", "تحديد اتجاه القبلة", Icons.Default.Explore, Modifier.weight(1f))
+        item { FeaturePanel("تنبيهات الصلاة", "يمكن جدولة تنبيه الصلاة القادمة بعد اختيار المدينة. يتطلب ظهور التنبيه السماح بإشعارات التطبيق.") }
+        item { Text("المواقيت من خدمة AlAdhan عبر الإنترنت؛ لا تُعرض مواقيت بديلة مختلقة عند انقطاع الشبكة.", color = Color(0xFFBDAACD), fontSize = 11.sp, textAlign = TextAlign.Center) }
+    }
+}
+
+@Composable
+private fun QuranScreen(padding: PaddingValues) {
+    var surahs by remember { mutableStateOf<List<Surah>>(emptyList()) }
+    var selected by remember { mutableStateOf<Surah?>(null) }
+    var ayahs by remember { mutableStateOf<List<Ayah>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        loading = true
+        try { surahs = fetchSurahs() } catch (_: Exception) { error = "تعذر تحميل فهرس السور. تحقق من الإنترنت." }
+        loading = false
+    }
+    DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
+    if(selected == null) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
+            item { Text("القرآن الكريم", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = TextAlign.Center) }
+            if(loading) item { CircularProgressIndicator(color = Gold) }
+            if(error != null) item { Text(error!!, color = Color(0xFFFFB4AB)) }
+            items(surahs) { s ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Purple), onClick = {
+                    selected = s; loading = true; error = null
+                }) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${s.ayahs} آية", color = Color(0xFFD5C2E5))
+                        Text(s.name, color = Cream, fontWeight = FontWeight.Bold)
+                        Text("${s.number}", color = Gold)
+                    }
+                }
             }
         }
+        LaunchedEffect(selected) {
+            val s = selected ?: return@LaunchedEffect
+            try { ayahs = fetchAyahs(s.number) } catch (_: Exception) { error = "تعذر تحميل الآيات أو الصوت. تحقق من الإنترنت." }
+            loading = false
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { selected = null; ayahs = emptyList(); player?.release(); player = null }) { Text("السور", color = Gold) }
+                    Text(selected!!.name, color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("رواية حفص • نص عثماني", color = Color(0xFFD7C2E8), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                if(loading) CircularProgressIndicator(color = Gold)
+                if(error != null) Text(error!!, color = Color(0xFFFFB4AB))
+            }
+            items(ayahs) { ayah ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Text(ayah.text, color = Cream, fontSize = 23.sp, lineHeight = 42.sp, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("آية ${ayah.number}", color = Gold, fontSize = 12.sp)
+                        TextButton(onClick = {
+                            val url = ayah.audio
+                            if(url != null) {
+                                player?.release()
+                                player = MediaPlayer().apply {
+                                    setDataSource(url)
+                                    setOnPreparedListener { it.start(); playing = true }
+                                    setOnCompletionListener { playing = false }
+                                    setOnErrorListener { _,_,_ -> playing = false; true }
+                                    prepareAsync()
+                                }
+                            }
+                        }) { Text(if(playing) "تشغيل الصوت" else "استمع للآية", color = Gold) }
+                    }
+                    HorizontalDivider(color = PurpleLight)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdhkarScreen(padding: PaddingValues) {
+    val adhkar = listOf(
+        "أذكار الصباح" to listOf("أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.", "اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور."),
+        "أذكار المساء" to listOf("أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.", "اللهم بك أمسينا وبك أصبحنا وبك نحيا وبك نموت وإليك المصير."),
+        "أذكار بعد الصلاة" to listOf("أستغفر الله، أستغفر الله، أستغفر الله.", "اللهم أنت السلام ومنك السلام، تباركت يا ذا الجلال والإكرام.")
+    )
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("الأذكار", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+        item { Text("اقرأ الأذكار وعدّ على أصابعك كما تحب؛ لا توجد سبحة إلكترونية أو عدّاد داخل التطبيق.", color = Color(0xFFD7C2E8), textAlign = TextAlign.Center) }
+        adhkar.forEach { (title, list) ->
+            item {
+                Text(title, color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                list.forEach { dhikr ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Purple)) {
+                        Text(dhikr, Modifier.padding(16.dp), color = Cream, fontSize = 18.sp, lineHeight = 30.sp, textAlign = TextAlign.Right)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QiblaScreen(padding: PaddingValues) {
+    var city by remember { mutableStateOf(cities.first()) }
+    var azimuth by remember { mutableFloatStateOf(0f) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val manager = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val sensor = remember { manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
+    DisposableEffect(lifecycleOwner, sensor) {
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val rotation = FloatArray(9)
+                val orientation = FloatArray(3)
+                SensorManager.getRotationMatrixFromVector(rotation, event.values)
+                SensorManager.getOrientation(rotation, orientation)
+                azimuth = (Math.toDegrees(orientation[0].toDouble()).toFloat() + 360f) % 360f
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if(event == Lifecycle.Event.ON_RESUME && sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            if(event == Lifecycle.Event.ON_PAUSE) manager.unregisterListener(listener)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer); manager.unregisterListener(listener) }
+    }
+    val target = qiblaBearing(city.latitude, city.longitude)
+    val direction = (target - azimuth + 360f) % 360f
+    Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("اتجاه القبلة", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(14.dp))
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }) { Text(city.name, color = Gold) }
+            DropdownMenu(expanded, { expanded = false }) {
+                cities.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { city = c; expanded = false }) }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Box(Modifier.size(220.dp).background(Purple, RoundedCornerShape(110.dp)), contentAlignment = Alignment.Center) {
+            Text("🕋", fontSize = 42.sp)
+            Text("▲", color = Gold, fontSize = 54.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp).rotate(direction))
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("اتجه نحو القبلة بزاوية ${target.toInt()}° من الشمال", color = Cream, fontSize = 17.sp, textAlign = TextAlign.Center)
+        Text(if(sensor == null) "جهازك لا يحتوي على مستشعر اتجاه؛ استخدم زاوية القبلة يدوياً." else "حرّك الهاتف بشكل أفقي وابتعد عن مصادر التشويش المغناطيسي.", color = Color(0xFFD7C2E8), textAlign = TextAlign.Center, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun HijriCalendarScreen(padding: PaddingValues) {
+    val today = remember { HijrahDate.now() }
+    val hijriText = remember(today) { DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ar")).format(today) }
+    val events = listOf(
+        "رمضان" to "شهر الصيام",
+        "أول شعبان" to "بداية شهر شعبان",
+        "عيد الفطر" to "1 شوال — قد يختلف حسب ثبوت الهلال",
+        "يوم عرفة" to "9 ذو الحجة",
+        "عيد الأضحى" to "10 ذو الحجة",
+        "أيام التشريق" to "11–13 ذو الحجة",
+        "عاشوراء" to "10 محرم",
+        "الأيام البيض" to "13 و14 و15 من الشهر الهجري",
+        "العشر الأواخر من رمضان" to "الله أعلم بتاريخ ليلة القدر",
+        "ليلة القدر" to "الله أعلم"
+    )
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("التقويم الهجري", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
         item {
-            Text(
-                "المواقيت ستظهر بعد إعداد الموقع وطريقة الحساب.",
-                color = Color(0xFFBDAACD), fontSize = 11.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            )
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Purple), border = BorderStroke(1.dp, Gold)) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("تاريخ اليوم الهجري", color = Color(0xFFD7C2E8))
+                    Text(hijriText, color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("قد يختلف التاريخ حسب رؤية الهلال والبلد.", color = Cream, fontSize = 11.sp)
+                }
+            }
+        }
+        item { Text("المناسبات الإسلامية", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        items(events) { (title, desc) ->
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Purple)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(title, color = Cream, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(desc, color = Color(0xFFD7C2E8), fontSize = 12.sp)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun FeatureCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Purple),
-        border = BorderStroke(1.dp, Color(0xFF9B7135))
-    ) {
-        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = title, tint = Gold, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(8.dp))
-            Text(title, color = Cream, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text(subtitle, color = Color(0xFFD0BEDD), fontSize = 11.sp, textAlign = TextAlign.Center)
+private fun FeaturePanel(title: String, body: String) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Purple), border = BorderStroke(1.dp, Color(0xFF8C6939))) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Gold, fontWeight = FontWeight.Bold)
+            Text(body, color = Cream, fontSize = 12.sp, lineHeight = 20.sp)
         }
-    }
-}
-
-@Composable
-private fun SimpleSection(title: String, description: String) {
-    Column(
-        Modifier.fillMaxSize().background(Night).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(title, color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp))
-        Text(description, color = Cream, textAlign = TextAlign.Center, fontSize = 16.sp, lineHeight = 26.sp)
-        Spacer(Modifier.height(18.dp))
-        Text("هذه النسخة الأولى من الواجهة؛ ستُستكمل الوظائف والبيانات الموثوقة في مراحل التنفيذ التالية.", color = Color(0xFFBDAACD), textAlign = TextAlign.Center, fontSize = 12.sp)
     }
 }
