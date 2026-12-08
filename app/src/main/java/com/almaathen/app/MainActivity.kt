@@ -654,7 +654,7 @@ private fun AdhkarScreen(padding: PaddingValues) {
                                 Text(dhikr,color=Cream,fontSize=18.sp,lineHeight=32.sp,textAlign=TextAlign.Right,modifier=Modifier.fillMaxWidth().padding(vertical=10.dp))
                                 if(index<list.lastIndex) HorizontalDivider(color=PurpleLight)
                             }
-                        } else Text("\${list.size} أذكار",color=Color(0xFFD7C2E8),fontSize=12.sp)
+                        } else Text("${list.size} أذكار",color=Color(0xFFD7C2E8),fontSize=12.sp)
                     }
                 }
             }
