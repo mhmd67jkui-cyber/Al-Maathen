@@ -10,7 +10,10 @@ import android.content.Intent
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -63,10 +66,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -267,6 +269,7 @@ private fun MainHome() {
 @Composable
 private fun PrayerHome(padding: PaddingValues) {
     val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> notifications = granted }
     var city by remember { mutableStateOf<City?>(null) }
     var cityMenu by remember { mutableStateOf(false) }
     var prayers by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
@@ -282,15 +285,19 @@ private fun PrayerHome(padding: PaddingValues) {
         try { prayers = fetchPrayerTimes(selectedCity) } catch (e: Exception) { error = "تعذر جلب المواقيت. تحقق من الإنترنت."; prayers = emptyList() }
         loading = false
     }
-    val next = prayers.firstOrNull { it.millis > now } ?: prayers.firstOrNull()
-    val previous = prayers.lastOrNull { it.millis <= now } ?: prayers.lastOrNull()
+    val next = prayers.firstOrNull { it.millis > now } ?: prayers.firstOrNull()?.let { it.copy(millis = it.millis + 24L * 60L * 60L * 1000L) }
+    val previous = prayers.lastOrNull { it.millis <= now } ?: prayers.lastOrNull()?.let { it.copy(millis = it.millis - 24L * 60L * 60L * 1000L) }
     val target = if(showPrevious) previous else next
     val delta = target?.let { kotlin.math.abs(it.millis - now) / 1000L } ?: 0L
     val duration = "%02d:%02d:%02d".format(delta/3600, (delta%3600)/60, delta%60)
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { notifications = !notifications }) {
+                TextButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else notifications = !notifications
+                }) {
                     Icon(if(notifications) Icons.Default.NotificationsActive else Icons.Default.Notifications, null, tint = Gold)
                     Text(if(notifications) "التنبيهات مفعلة" else "تفعيل التنبيهات", color = Gold, fontSize = 11.sp)
                 }
@@ -351,15 +358,21 @@ private fun QuranScreen(padding: PaddingValues) {
         loading = false
     }
     DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
+    LaunchedEffect(selected) {
+        val s = selected ?: return@LaunchedEffect
+        loading = true
+        try { ayahs = fetchAyahs(s.number); error = null } catch (_: Exception) { error = "تعذر تحميل الآيات أو الصوت. تحقق من الإنترنت." }
+        loading = false
+    }
     if(selected == null) {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
             item { Text("القرآن الكريم", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = TextAlign.Center) }
             if(loading) item { CircularProgressIndicator(color = Gold) }
             if(error != null) item { Text(error!!, color = Color(0xFFFFB4AB)) }
             items(surahs) { s ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Purple), onClick = {
+                Card(onClick = {
                     selected = s; loading = true; error = null
-                }) {
+                }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Purple)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${s.ayahs} آية", color = Color(0xFFD5C2E5))
                         Text(s.name, color = Cream, fontWeight = FontWeight.Bold)
@@ -367,11 +380,6 @@ private fun QuranScreen(padding: PaddingValues) {
                     }
                 }
             }
-        }
-        LaunchedEffect(selected) {
-            val s = selected ?: return@LaunchedEffect
-            try { ayahs = fetchAyahs(s.number) } catch (_: Exception) { error = "تعذر تحميل الآيات أو الصوت. تحقق من الإنترنت." }
-            loading = false
         }
     } else {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
