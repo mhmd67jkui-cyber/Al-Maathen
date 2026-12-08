@@ -145,33 +145,59 @@ private fun schedulePrayerNotification(context: Context, prayer: PrayerTime) {
     alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, prayer.millis, pending)
 }
 
-private suspend fun fetchPrayerTimes(city: City): List<PrayerTime> = withContext(Dispatchers.IO) {
-    val timestamp = System.currentTimeMillis() / 1000
-    val url = URL("https://api.aladhan.com/v1/timings/$timestamp?latitude=${city.latitude}&longitude=${city.longitude}&method=5")
-    val connection = (url.openConnection() as HttpURLConnection).apply {
-        connectTimeout = 10000
-        readTimeout = 10000
-        requestMethod = "GET"
+private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.now()): List<PrayerTime> {
+    // Local Egyptian-style calculation (Fajr 19.5°, Isha 17.5°, Asr shadow factor 1).
+    // No network request is made; times are calculated for Libya's Africa/Tripoli time zone.
+    val jd = date.toEpochDay().toDouble() + 2440588.0
+    val n = jd - 2451545.0
+    fun radians(deg: Double) = deg * PI / 180.0
+    fun degrees(rad: Double) = rad * 180.0 / PI
+    fun norm360(value: Double): Double = ((value % 360.0) + 360.0) % 360.0
+    val meanLongitude = norm360(280.46 + 0.9856474 * n)
+    val meanAnomaly = radians(norm360(357.528 + 0.9856003 * n))
+    val eclipticLongitude = radians(norm360(meanLongitude + 1.915 * sin(meanAnomaly) + 0.020 * sin(2.0 * meanAnomaly)))
+    val obliquity = radians(23.439 - 0.0000004 * n)
+    val declination = kotlin.math.asin(sin(obliquity) * sin(eclipticLongitude))
+    val rightAscension = norm360(degrees(atan2(cos(obliquity) * sin(eclipticLongitude), cos(eclipticLongitude))))
+    var equationOfTime = meanLongitude - rightAscension
+    if (equationOfTime > 180.0) equationOfTime -= 360.0
+    if (equationOfTime < -180.0) equationOfTime += 360.0
+    val latitude = radians(city.latitude)
+    val longitude = city.longitude
+    val timezone = 2.0
+    val solarNoon = 12.0 + timezone - longitude / 15.0 - equationOfTime / 60.0
+
+    fun hourAngle(altitudeDegrees: Double): Double {
+        val altitude = radians(altitudeDegrees)
+        val numerator = sin(altitude) - sin(latitude) * sin(declination)
+        val denominator = cos(latitude) * cos(declination)
+        val cosine = (numerator / denominator).coerceIn(-1.0, 1.0)
+        return degrees(kotlin.math.acos(cosine))
     }
-    try {
-        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        if (json.optInt("code") != 200) error("تعذر الحصول على مواقيت الصلاة")
-        val timings = json.getJSONObject("data").getJSONObject("timings")
-        val names = listOf("الفجر" to "Fajr", "الظهر" to "Dhuhr", "العصر" to "Asr", "المغرب" to "Maghrib", "العشاء" to "Isha")
-        val now = Calendar.getInstance()
-        names.map { (arabic, key) ->
-            val raw = timings.getString(key).substringBefore(" ").trim()
-            val parts = raw.split(":")
-            val c = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, parts[0].toInt())
-                set(Calendar.MINUTE, parts[1].toInt())
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            PrayerTime(arabic, raw, c.timeInMillis)
-        }
-    } finally {
-        connection.disconnect()
+    val sunriseAngle = hourAngle(-0.833)
+    val fajrAngle = hourAngle(-19.5)
+    val ishaAngle = hourAngle(-17.5)
+    val asrAltitude = degrees(kotlin.math.atan(1.0 / (1.0 + kotlin.math.tan(kotlin.math.abs(latitude - declination)))))
+    val asrAngle = hourAngle(asrAltitude)
+    fun localTime(hours: Double): Pair<String, Long> {
+        var totalMinutes = kotlin.math.round(hours * 60.0).toInt()
+        totalMinutes = ((totalMinutes % 1440) + 1440) % 1440
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        val instant = date.atStartOfDay(ZoneId.of("Africa/Tripoli")).plusMinutes(totalMinutes.toLong()).toInstant()
+        return String.format(Locale.US, "%02d:%02d", h, m) to instant.toEpochMilli()
+    }
+    val values = listOf(
+        "الفجر" to (solarNoon - fajrAngle * 4.0 / 60.0),
+        "الشروق" to (solarNoon - sunriseAngle * 4.0 / 60.0),
+        "الظهر" to (solarNoon + 2.0 / 60.0),
+        "العصر" to (solarNoon + asrAngle * 4.0 / 60.0),
+        "المغرب" to (solarNoon + sunriseAngle * 4.0 / 60.0),
+        "العشاء" to (solarNoon + ishaAngle * 4.0 / 60.0)
+    )
+    return values.map { (name, hours) ->
+        val (formatted, millis) = localTime(hours)
+        PrayerTime(name, formatted, millis)
     }
 }
 
@@ -402,7 +428,7 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
     LaunchedEffect(city) {
         val selectedCity = city ?: return@LaunchedEffect
         loading = true; error = null
-        try { prayers = fetchPrayerTimes(selectedCity) } catch (e: Exception) { error = "تعذر جلب المواقيت. تحقق من الإنترنت."; prayers = emptyList() }
+        prayers = calculatePrayerTimesOffline(selectedCity)
         loading = false
     }
     val next = prayers.firstOrNull { it.millis > now } ?: prayers.firstOrNull()?.let { it.copy(millis = it.millis + 24L * 60L * 60L * 1000L) }
@@ -519,7 +545,7 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
             }
         }
         item { FeaturePanel("تنبيهات الصلاة", "يمكن جدولة تنبيه الصلاة القادمة بعد اختيار المدينة. يتطلب ظهور التنبيه السماح بإشعارات التطبيق.") }
-        item { Text("المواقيت من خدمة AlAdhan عبر الإنترنت؛ لا تُعرض مواقيت بديلة مختلقة عند انقطاع الشبكة.", color = Color(0xFFBDAACD), fontSize = 11.sp, textAlign = TextAlign.Center) }
+        item { Text("تُحسب المواقيت محلياً على طريقة الحساب المصرية (فجر 19.5° وعشاء 17.5°)، وقد تختلف دقائق عن تقويم مسجدك.", color = Color(0xFFBDAACD), fontSize = 11.sp, textAlign = TextAlign.Center) }
     }
     if(showIqamaSettings) AlertDialog(onDismissRequest={showIqamaSettings=false},containerColor=Purple,
         title={Text("مدة الإقامة بعد الأذان",color=Gold)},
