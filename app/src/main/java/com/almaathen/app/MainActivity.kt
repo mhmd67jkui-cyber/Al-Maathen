@@ -183,7 +183,16 @@ private fun readApiResponse(connection: HttpURLConnection): JSONObject {
     return JSONObject(body)
 }
 
-private suspend fun fetchSurahs(): List<Surah> = withContext(Dispatchers.IO) {
+private suspend fun fetchSurahs(context: Context): List<Surah> = withContext(Dispatchers.IO) {
+    val prefs = context.getSharedPreferences("almaathen_quran", Context.MODE_PRIVATE)
+    val cached = prefs.getString("surah_index", null)
+    if (!cached.isNullOrBlank()) {
+        val arr = org.json.JSONArray(cached)
+        return@withContext (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Surah(o.getInt("number"), o.getString("name"), o.getString("englishName"), o.getInt("numberOfAyahs"))
+        }
+    }
     val connection = (URL("https://api.alquran.cloud/v1/surah").openConnection() as HttpURLConnection).apply {
         connectTimeout = 15000
         readTimeout = 20000
@@ -194,6 +203,7 @@ private suspend fun fetchSurahs(): List<Surah> = withContext(Dispatchers.IO) {
         if (root.optInt("code") != 200) error(root.optString("status", "Quran API error"))
         val arr = root.getJSONArray("data")
         if (arr.length() != 114) error("Incomplete surah index")
+        prefs.edit().putString("surah_index", arr.toString()).apply()
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Surah(o.getInt("number"), o.getString("name"), o.getString("englishName"), o.getInt("numberOfAyahs"))
@@ -203,9 +213,19 @@ private suspend fun fetchSurahs(): List<Surah> = withContext(Dispatchers.IO) {
     }
 }
 
-private suspend fun fetchAyahs(number: Int): List<Ayah> = withContext(Dispatchers.IO) {
+private suspend fun fetchAyahs(context: Context, number: Int): List<Ayah> = withContext(Dispatchers.IO) {
     require(number in 1..114) { "Invalid surah number" }
-    val connection = (URL("https://api.alquran.cloud/v1/surah/$number/editions/quran-uthmani,ar.alafasy").openConnection() as HttpURLConnection).apply {
+    val prefs = context.getSharedPreferences("almaathen_quran", Context.MODE_PRIVATE)
+    val cacheKey = "surah_$number"
+    val cached = prefs.getString(cacheKey, null)
+    if (!cached.isNullOrBlank()) {
+        val arr = org.json.JSONArray(cached)
+        return@withContext (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Ayah(o.getInt("number"), o.getString("text"), null)
+        }
+    }
+    val connection = (URL("https://api.alquran.cloud/v1/surah/$number/quran-uthmani").openConnection() as HttpURLConnection).apply {
         connectTimeout = 15000
         readTimeout = 25000
         requestMethod = "GET"
@@ -213,17 +233,16 @@ private suspend fun fetchAyahs(number: Int): List<Ayah> = withContext(Dispatcher
     try {
         val root = readApiResponse(connection)
         if (root.optInt("code") != 200) error(root.optString("status", "Quran API error"))
-        val editions = root.getJSONArray("data")
-        if (editions.length() < 2) error("Quran text/audio edition missing")
-        val textArray = editions.getJSONObject(0).getJSONArray("ayahs")
-        val audioArray = editions.getJSONObject(1).getJSONArray("ayahs")
-        if (textArray.length() == 0 || textArray.length() != audioArray.length()) error("Incomplete surah data")
-        (0 until textArray.length()).map { i ->
-            val t = textArray.getJSONObject(i)
-            val a = audioArray.getJSONObject(i)
-            val audio = a.optString("audio").takeIf { it.startsWith("https://") }
-            Ayah(t.getInt("numberInSurah"), t.getString("text"), audio)
+        val data = root.getJSONObject("data").getJSONArray("ayahs")
+        if (data.length() == 0) error("Empty surah data")
+        val saved = org.json.JSONArray()
+        val result = (0 until data.length()).map { i ->
+            val a = data.getJSONObject(i)
+            saved.put(JSONObject().put("number", a.getInt("numberInSurah")).put("text", a.getString("text")))
+            Ayah(a.getInt("numberInSurah"), a.getString("text"), null)
         }
+        prefs.edit().putString(cacheKey, saved.toString()).apply()
+        result
     } finally {
         connection.disconnect()
     }
@@ -515,6 +534,7 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
 
 @Composable
 private fun QuranScreen(padding: PaddingValues) {
+    val context = LocalContext.current
     var surahs by remember { mutableStateOf<List<Surah>>(emptyList()) }
     var selected by remember { mutableStateOf<Surah?>(null) }
     var ayahs by remember { mutableStateOf<List<Ayah>>(emptyList()) }
@@ -524,27 +544,18 @@ private fun QuranScreen(padding: PaddingValues) {
     var ayahRetry by remember { mutableIntStateOf(0) }
     var surahError by remember { mutableStateOf<String?>(null) }
     var ayahError by remember { mutableStateOf<String?>(null) }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    var playingAyah by remember { mutableIntStateOf(-1) }
     var searchQuery by remember { mutableStateOf("") }
+    var fontSize by remember { mutableIntStateOf(24) }
 
     LaunchedEffect(surahRetry) {
         loadingSurahs = true
         surahError = null
         try {
-            surahs = fetchSurahs()
+            surahs = fetchSurahs(context)
         } catch (_: Exception) {
-            surahError = "تعذر تحميل فهرس السور. تحقق من الإنترنت ثم أعد المحاولة."
+            surahError = "تعذر تحميل فهرس السور. اتصل بالإنترنت مرة واحدة لحفظه على الجهاز."
         } finally {
             loadingSurahs = false
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { player?.stop() }
-            runCatching { player?.release() }
-            player = null
         }
     }
 
@@ -553,9 +564,13 @@ private fun QuranScreen(padding: PaddingValues) {
         ayahs = emptyList()
         ayahError = null
         loadingAyahs = true
-        runCatching { fetchAyahs(current.number) }
-            .onSuccess { ayahs = it }
-            .onFailure { ayahError = "تعذر تحميل آيات السورة. تحقق من الإنترنت واضغط إعادة المحاولة." }
+        runCatching { fetchAyahs(context, current.number) }
+            .onSuccess {
+                ayahs = it
+                context.getSharedPreferences("almaathen_quran", Context.MODE_PRIVATE)
+                    .edit().putInt("last_surah", current.number).apply()
+            }
+            .onFailure { ayahError = "تعذر تحميل السورة. اتصل بالإنترنت أول مرة لحفظها، ثم ستقرأها دون اتصال." }
         loadingAyahs = false
     }
 
@@ -564,7 +579,8 @@ private fun QuranScreen(padding: PaddingValues) {
             item {
                 Text("القرآن الكريم", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth().padding(top=10.dp), textAlign = TextAlign.Center)
-                Text("تصفّح السور واستمع إلى التلاوة",color=Color(0xFFD7C2E8),fontSize=12.sp,
+                Text("قراءة المصحف • يُحفظ ما تفتحه على جهازك للقراءة دون إنترنت",
+                    color=Color(0xFFD7C2E8),fontSize=12.sp,
                     modifier=Modifier.fillMaxWidth().padding(bottom=12.dp),textAlign=TextAlign.Center)
                 OutlinedTextField(value=searchQuery,onValueChange={searchQuery=it},modifier=Modifier.fillMaxWidth(),
                     singleLine=true,placeholder={Text("ابحث عن سورة بالاسم أو الرقم")},shape=RoundedCornerShape(18.dp),
@@ -578,10 +594,7 @@ private fun QuranScreen(padding: PaddingValues) {
             if (surahError != null) item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Text(surahError!!, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center)
-                    TextButton(onClick = {
-                        surahError = null
-                        surahRetry++
-                    }) { Text("إعادة المحاولة", color = Gold) }
+                    TextButton(onClick = { surahError = null; surahRetry++ }) { Text("إعادة المحاولة", color = Gold) }
                 }
             }
             items(surahs.filter { it.name.contains(searchQuery.trim(),ignoreCase=true) || it.number.toString().contains(searchQuery.trim()) }, key = { it.number }) { s ->
@@ -604,74 +617,32 @@ private fun QuranScreen(padding: PaddingValues) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        selected = null
-                        ayahs = emptyList()
-                        runCatching { player?.stop() }
-                        runCatching { player?.release() }
-                        player = null
-                        playingAyah = -1
-                    }) { Text("السور", color = Gold) }
+                    TextButton(onClick = { selected = null; ayahs = emptyList() }) { Text("السور", color = Gold) }
                     Text(selected!!.name, color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("رواية حفص • نص عثماني", color = Color(0xFFD7C2E8),
+                Text("رواية حفص • نص عثماني • قراءة فقط", color = Color(0xFFD7C2E8),
                     modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { fontSize = (fontSize - 2).coerceAtLeast(18) }) { Text("تصغير الخط", color = Cream) }
+                    Text("${fontSize}sp", color = Gold)
+                    TextButton(onClick = { fontSize = (fontSize + 2).coerceAtMost(36) }) { Text("تكبير الخط", color = Cream) }
+                }
                 if (loadingAyahs) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Gold)
                 }
-                if (ayahError != null) Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()) {
+                if (ayahError != null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Text(ayahError!!, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center)
-                    TextButton(onClick = {
-                        ayahs = emptyList()
-                        ayahError = null
-                        ayahRetry++
-                    }) { Text("إعادة المحاولة", color = Gold) }
+                    TextButton(onClick = { ayahs = emptyList(); ayahError = null; ayahRetry++ }) {
+                        Text("إعادة المحاولة", color = Gold)
+                    }
                 }
             }
             items(ayahs, key = { it.number }) { ayah ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    Text(ayah.text, color = Cream, fontSize = 23.sp, lineHeight = 42.sp,
+                    Text(ayah.text, color = Cream, fontSize = fontSize.sp, lineHeight = (fontSize * 1.8).sp,
                         textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("آية ${ayah.number}", color = Gold, fontSize = 12.sp)
-                        TextButton(enabled = ayah.audio != null, onClick = {
-                            val audioUrl = ayah.audio ?: return@TextButton
-                            runCatching { player?.release() }
-                            player = null
-                            playingAyah = -1
-                            try {
-                                player = MediaPlayer().apply {
-                                    setOnPreparedListener { media ->
-                                        media.start()
-                                        playingAyah = ayah.number
-                                    }
-                                    setOnCompletionListener {
-                                        playingAyah = -1
-                                        it.release()
-                                        if (player === it) player = null
-                                    }
-                                    setOnErrorListener { media, _, _ ->
-                                        playingAyah = -1
-                                        media.release()
-                                        if (player === media) player = null
-                                        true
-                                    }
-                                    setDataSource(audioUrl)
-                                    prepareAsync()
-                                }
-                            } catch (_: Exception) {
-                                runCatching { player?.release() }
-                                player = null
-                                playingAyah = -1
-                                ayahError = "تعذر تشغيل التلاوة. حاول مرة أخرى."
-                            }
-                        }) {
-                            Text(if (playingAyah == ayah.number) "جارٍ التشغيل" else "استمع للآية",
-                                color = if (ayah.audio == null) Color.Gray else Gold)
-                        }
-                    }
+                    Text("﴿ ${ayah.number} ﴾", color = Gold, fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                     HorizontalDivider(color = PurpleLight)
                 }
             }
