@@ -21,6 +21,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -57,6 +58,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.chrono.HijrahDate
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
@@ -70,6 +72,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -245,23 +250,31 @@ private fun AlMaathenApp() {
 
 @Composable
 private fun WelcomeScreen() {
-    val transition = rememberInfiniteTransition(label = "welcome-spinner")
-    val angle by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1050, easing = LinearEasing), RepeatMode.Restart), label = "spinner-angle")
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF08051A), Color(0xFF1C0B31), Night))).padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("☾", color = Gold, fontSize = 54.sp)
-            Text("المآذن", color = Gold, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("مرحباً بك في تطبيق المآذن", color = Cream, fontSize = 20.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(14.dp))
-            Text("نسأل الله أن يتقبّل هذا العمل، وأن يجعله خالصاً لوجهه الكريم", color = Color(0xFFD9C9E8), fontSize = 13.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(26.dp))
-            Text("﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا ﴾", color = Gold, fontSize = 17.sp, textAlign = TextAlign.Center, lineHeight = 30.sp)
-            Text("سورة النساء • الآية 103", color = Color(0xFFC9B7D7), fontSize = 12.sp)
+    val transition=rememberInfiniteTransition(label="welcome-spinner")
+    val angle by transition.animateFloat(0f,360f,infiniteRepeatable(tween(1250,easing=LinearEasing),RepeatMode.Restart),label="spinner-angle")
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF080513),Color(0xFF170A29),Color(0xFF090511))))) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stars=listOf(.08f to .12f,.19f to .22f,.83f to .10f,.72f to .24f,.12f to .47f,.91f to .55f,.26f to .78f,.78f to .83f,.52f to .08f,.43f to .91f)
+            stars.forEachIndexed { i,p -> drawCircle(Color(0xFFE9BD61).copy(alpha=if(i%3==0).75f else .35f),radius=if(i%3==0) 2.2.dp.toPx() else 1.2.dp.toPx(),center=androidx.compose.ui.geometry.Offset(size.width*p.first,size.height*p.second)) }
+            drawCircle(Color(0xFF5B3478).copy(alpha=.22f),radius=size.width*.43f,center=androidx.compose.ui.geometry.Offset(size.width*.5f,size.height*.22f))
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal=28.dp,vertical=40.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+            Text("☾",color=Gold,fontSize=68.sp)
+            Text("المآذن",color=Gold,fontSize=44.sp,fontWeight=FontWeight.Bold)
+            Text("رفيقك إلى الصلاة والذكر والقرآن",color=Color(0xFFD9C9E8),fontSize=13.sp)
             Spacer(Modifier.height(34.dp))
-            CircularProgressIndicator(progress = { 0.78f }, modifier = Modifier.size(54.dp).rotate(angle), color = Gold, trackColor = PurpleLight, strokeWidth = 4.dp)
+            Text("مرحباً بك في تطبيق المآذن",color=Cream,fontSize=21.sp,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            Text("نسأل الله أن يتقبّل هذا العمل، وأن يجعله خالصاً لوجهه الكريم",color=Color(0xFFD9C9E8),fontSize=14.sp,textAlign=TextAlign.Center,lineHeight=25.sp)
+            Spacer(Modifier.height(30.dp))
+            HorizontalDivider(Modifier.width(100.dp),color=Gold.copy(alpha=.55f))
+            Spacer(Modifier.height(24.dp))
+            Text("﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا ﴾",color=Gold,fontSize=17.sp,textAlign=TextAlign.Center,lineHeight=32.sp)
+            Text("سورة النساء • الآية 103",color=Color(0xFFC9B7D7),fontSize=13.sp)
+            Spacer(Modifier.height(38.dp))
+            CircularProgressIndicator(progress={.78f},modifier=Modifier.size(58.dp).rotate(angle),color=Gold,trackColor=PurpleLight,strokeWidth=4.dp)
             Spacer(Modifier.height(18.dp))
-            Text("محمد البدري", color = Cream, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("محمد البدري",color=Cream,fontSize=21.sp,fontWeight=FontWeight.SemiBold)
         }
     }
 }
@@ -626,42 +639,72 @@ private fun QiblaScreen(padding: PaddingValues) {
     }
 }
 
+private data class IslamicEvent(val title:String,val description:String,val month:Int?,val day:Int?,val unknown:Boolean=false)
+
 @Composable
 private fun HijriCalendarScreen(padding: PaddingValues) {
-    val today = remember { HijrahDate.now() }
-    val hijriText = remember(today) { DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ar")).format(today) }
-    val events = listOf(
-        "رمضان" to "شهر الصيام",
-        "أول شعبان" to "بداية شهر شعبان",
-        "عيد الفطر" to "1 شوال — قد يختلف حسب ثبوت الهلال",
-        "يوم عرفة" to "9 ذو الحجة",
-        "عيد الأضحى" to "10 ذو الحجة",
-        "أيام التشريق" to "11–13 ذو الحجة",
-        "عاشوراء" to "10 محرم",
-        "الأيام البيض" to "13 و14 و15 من الشهر الهجري",
-        "العشر الأواخر من رمضان" to "الله أعلم بتاريخ ليلة القدر",
-        "ليلة القدر" to "الله أعلم"
+    val today=remember { HijrahDate.now() }
+    val hijriText=remember(today) { DateTimeFormatter.ofPattern("d MMMM yyyy",Locale("ar")).format(today) }
+    val events=listOf(
+        IslamicEvent("رمضان","بداية شهر الصيام",9,1),
+        IslamicEvent("أول شعبان","بداية شهر شعبان",8,1),
+        IslamicEvent("عيد الفطر","1 شوال — قد يختلف حسب ثبوت الهلال",10,1),
+        IslamicEvent("يوم عرفة","9 ذو الحجة",12,9),
+        IslamicEvent("عيد الأضحى","10 ذو الحجة",12,10),
+        IslamicEvent("أيام التشريق","11 إلى 13 ذو الحجة",12,11),
+        IslamicEvent("عاشوراء","10 محرم",1,10),
+        IslamicEvent("الأيام البيض","13 إلى 15 من كل شهر هجري",today.monthValue,13),
+        IslamicEvent("العشر الأواخر من رمضان","تبدأ من 21 رمضان؛ وليلة القدر لا يُحدد موعدها",9,21),
+        IslamicEvent("ليلة القدر","الله أعلم",null,null,true)
     )
-    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("التقويم الهجري", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+    var selectedEvent by remember { mutableStateOf<IslamicEvent?>(null) }
+    fun nextDate(e:IslamicEvent):LocalDate? {
+        if(e.unknown || e.month==null || e.day==null) return null
+        var d=runCatching { HijrahDate.of(today.year,e.month,e.day) }.getOrNull() ?: return null
+        if(!d.isAfter(today)) d=runCatching { HijrahDate.of(today.year+1,e.month,e.day) }.getOrNull() ?: return null
+        return LocalDate.ofEpochDay(d.toEpochDay())
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        item { Text("التقويم الهجري",color=Gold,fontSize=28.sp,fontWeight=FontWeight.Bold,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center) }
         item {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Purple), border = BorderStroke(1.dp, Gold)) {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("تاريخ اليوم الهجري", color = Color(0xFFD7C2E8))
-                    Text(hijriText, color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("قد يختلف التاريخ حسب رؤية الهلال والبلد.", color = Cream, fontSize = 11.sp)
+            Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Purple),border=BorderStroke(1.dp,Gold),shape=RoundedCornerShape(22.dp)) {
+                Column(Modifier.padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text("تاريخ اليوم الهجري",color=Color(0xFFD7C2E8))
+                    Text(hijriText,color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
+                    Text("قد يختلف التاريخ حسب رؤية الهلال والبلد.",color=Cream,fontSize=11.sp)
                 }
             }
         }
-        item { Text("المناسبات الإسلامية", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-        items(events) { (title, desc) ->
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Purple)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(title, color = Cream, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(desc, color = Color(0xFFD7C2E8), fontSize = 12.sp)
+        item { Text("المناسبات الإسلامية",color=Gold,fontSize=21.sp,fontWeight=FontWeight.Bold) }
+        items(events) { event ->
+            val d=nextDate(event)
+            val days=d?.let { ChronoUnit.DAYS.between(LocalDate.now(),it) }
+            Card(onClick={selectedEvent=event},modifier=Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Purple),border=BorderStroke(1.dp,PurpleLight),shape=RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(event.title,color=Cream,fontSize=18.sp,fontWeight=FontWeight.Bold)
+                        Text(event.description,color=Color(0xFFD7C2E8),fontSize=12.sp)
+                    }
+                    Text(if(event.unknown) "الله أعلم" else if(days!=null) "بعد $days يوم" else "التفاصيل",color=Gold,fontSize=12.sp,fontWeight=FontWeight.Bold)
                 }
             }
         }
+    }
+    selectedEvent?.let { event ->
+        val d=nextDate(event)
+        val days=d?.let { ChronoUnit.DAYS.between(LocalDate.now(),it) }
+        AlertDialog(onDismissRequest={selectedEvent=null},containerColor=Purple,
+            title={Text(event.title,color=Gold,fontWeight=FontWeight.Bold)},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(event.description,color=Cream)
+                if(event.unknown) Text("موعد ليلة القدر من علم الغيب؛ لذلك لا نعرض لها تاريخاً ولا عدّاً تنازلياً.",color=Color(0xFFD7C2E8),fontSize=13.sp)
+                else if(d!=null && days!=null) {
+                    Text("الموعد الميلادي المتوقع: $d",color=Color(0xFFD7C2E8),fontSize=13.sp)
+                    Text(if(days==0L) "المناسبة اليوم" else "متبقي $days يوماً على المناسبة",color=Gold,fontSize=19.sp,fontWeight=FontWeight.Bold)
+                    Text("الموعد تقديري وقد يتغير بحسب ثبوت الهلال.",color=Color(0xFFD7C2E8),fontSize=11.sp)
+                } else Text("يتعذر حساب الموعد حالياً.",color=Cream)
+            }},
+            confirmButton={TextButton(onClick={selectedEvent=null}) { Text("إغلاق",color=Gold) }})
     }
 }
 
