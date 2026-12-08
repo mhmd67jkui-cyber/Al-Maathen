@@ -757,8 +757,8 @@ private fun HijriCalendarScreen(padding: PaddingValues) {
     var selectedEvent by remember { mutableStateOf<IslamicEvent?>(null) }
     fun nextDate(e:IslamicEvent):LocalDate? {
         if(e.unknown || e.month==null || e.day==null) return null
-        var d=runCatching { HijrahDate.of(today.year,e.month,e.day) }.getOrNull() ?: return null
-        if(!d.isAfter(today)) d=runCatching { HijrahDate.of(today.year+1,e.month,e.day) }.getOrNull() ?: return null
+        var d=runCatching { HijrahDate.of(today.get(ChronoField.YEAR),e.month,e.day) }.getOrNull() ?: return null
+        if(!d.isAfter(today)) d=runCatching { HijrahDate.of(today.get(ChronoField.YEAR)+1,e.month,e.day) }.getOrNull() ?: return null
         return LocalDate.ofEpochDay(d.toEpochDay())
     }
     LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
