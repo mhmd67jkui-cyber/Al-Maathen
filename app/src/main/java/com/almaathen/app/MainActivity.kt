@@ -60,6 +60,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.time.temporal.ChronoField
 import java.time.chrono.HijrahDate
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
@@ -725,7 +726,7 @@ private fun HijriCalendarScreen(padding: PaddingValues) {
         IslamicEvent("عيد الأضحى","10 ذو الحجة",12,10),
         IslamicEvent("أيام التشريق","11 إلى 13 ذو الحجة",12,11),
         IslamicEvent("عاشوراء","10 محرم",1,10),
-        IslamicEvent("الأيام البيض","13 إلى 15 من كل شهر هجري",today.monthValue,13),
+        IslamicEvent("الأيام البيض","13 إلى 15 من كل شهر هجري",today.get(ChronoField.MONTH_OF_YEAR),13),
         IslamicEvent("العشر الأواخر من رمضان","تبدأ من 21 رمضان؛ وليلة القدر لا يُحدد موعدها",9,21),
         IslamicEvent("ليلة القدر","الله أعلم",null,null,true)
     )
