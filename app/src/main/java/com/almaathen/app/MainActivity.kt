@@ -251,35 +251,68 @@ private fun AlMaathenApp() {
 
 @Composable
 private fun WelcomeScreen() {
-    val transition=rememberInfiniteTransition(label="welcome-spinner")
-    val angle by transition.animateFloat(0f,360f,infiniteRepeatable(tween(1250,easing=LinearEasing),RepeatMode.Restart),label="spinner-angle")
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF080513),Color(0xFF170A29),Color(0xFF090511))))) {
+    val transition = rememberInfiniteTransition(label = "welcome-glow")
+    val shimmer by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Reverse),
+        label = "welcome-shimmer"
+    )
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(
+                listOf(Color(0xFF101126), Color(0xFF332344), Color(0xFF9A665C), Color(0xFFE2B77D))
+            )
+        )
+    ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stars=listOf(.08f to .12f,.19f to .22f,.83f to .10f,.72f to .24f,.12f to .47f,.91f to .55f,.26f to .78f,.78f to .83f,.52f to .08f,.43f to .91f)
-            stars.forEachIndexed { i,p -> drawCircle(Color(0xFFE9BD61).copy(alpha=if(i%3==0).75f else .35f),radius=if(i%3==0) 2.2.dp.toPx() else 1.2.dp.toPx(),center=androidx.compose.ui.geometry.Offset(size.width*p.first,size.height*p.second)) }
-            drawCircle(Color(0xFF5B3478).copy(alpha=.22f),radius=size.width*.43f,center=androidx.compose.ui.geometry.Offset(size.width*.5f,size.height*.22f))
+            val w = size.width
+            val h = size.height
+            for (i in 0 until 34) {
+                val x = ((i * 73) % 997) / 997f * w
+                val y = ((i * 137) % 701) / 1000f * h
+                drawCircle(Color(0xFFFFE9BE).copy(alpha = if (i % 4 == 0) shimmer else 0.34f), radius = if (i % 4 == 0) 2.1.dp.toPx() else 1.1.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y))
+            }
+            drawCircle(Color(0xFFFFD89A).copy(alpha = 0.16f), radius = w * 0.48f, center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.73f))
+            drawCircle(Color(0xFFFFD89A).copy(alpha = 0.9f), radius = w * 0.105f, center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.70f))
+            drawRect(Color(0xFF171126).copy(alpha = 0.88f), topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.86f), size = androidx.compose.ui.geometry.Size(w, h * 0.14f))
         }
-        Column(Modifier.fillMaxSize().padding(horizontal=28.dp,vertical=40.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-            Text("☾",color=Gold,fontSize=68.sp)
-            Text("المآذن",color=Gold,fontSize=44.sp,fontWeight=FontWeight.Bold)
-            Text("رفيقك إلى الصلاة والذكر والقرآن",color=Color(0xFFD9C9E8),fontSize=13.sp)
-            Spacer(Modifier.height(34.dp))
-            Text("مرحباً بك في تطبيق المآذن",color=Cream,fontSize=21.sp,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
-            Spacer(Modifier.height(14.dp))
-            Text("نسأل الله أن يتقبّل هذا العمل، وأن يجعله خالصاً لوجهه الكريم",color=Color(0xFFD9C9E8),fontSize=14.sp,textAlign=TextAlign.Center,lineHeight=25.sp)
-            Spacer(Modifier.height(30.dp))
-            HorizontalDivider(Modifier.width(100.dp),color=Gold.copy(alpha=.55f))
-            Spacer(Modifier.height(24.dp))
-            Text("﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا ﴾",color=Gold,fontSize=17.sp,textAlign=TextAlign.Center,lineHeight=32.sp)
-            Text("سورة النساء • الآية 103",color=Color(0xFFC9B7D7),fontSize=13.sp)
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 42.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text("☾", color = Color(0xFFFFE2A3), fontSize = 54.sp)
+            Text("المآذن", color = Color(0xFFFFE2A3), fontSize = 43.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(7.dp))
+            Text("رفيقك إلى الصلاة والذكر والقرآن", color = Color(0xFFFFF1DE), fontSize = 13.sp)
             Spacer(Modifier.height(38.dp))
-            CircularProgressIndicator(progress={.78f},modifier=Modifier.size(58.dp).rotate(angle),color=Gold,trackColor=PurpleLight,strokeWidth=4.dp)
-            Spacer(Modifier.height(18.dp))
-            Text("محمد البدري",color=Cream,fontSize=21.sp,fontWeight=FontWeight.SemiBold)
+            Text("أهلاً بك في المآذن", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(13.dp))
+            Text(
+                "نسأل الله أن يجعل هذا العمل خالصاً لوجهه الكريم، ونافعاً لكل من يستخدمه",
+                color = Color(0xFFFFF1E2), fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 25.sp
+            )
+            Spacer(Modifier.height(28.dp))
+            HorizontalDivider(Modifier.width(92.dp), color = Color(0xFFFFE2A3).copy(alpha = 0.75f))
+            Spacer(Modifier.height(22.dp))
+            Text(
+                "﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا ﴾",
+                color = Color(0xFFFFE2A3), fontSize = 16.sp, textAlign = TextAlign.Center, lineHeight = 31.sp
+            )
+            Text("سورة النساء • الآية 103", color = Color(0xFFFFEED8), fontSize = 12.sp)
+            Spacer(Modifier.height(34.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(48.dp),
+                color = Color(0xFFFFE2A3),
+                trackColor = Color.White.copy(alpha = 0.18f),
+                strokeWidth = 3.dp
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("محمد البدري", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
-
 @Composable
 private fun MainHome() {
     var selected by remember { mutableStateOf("الرئيسية") }
