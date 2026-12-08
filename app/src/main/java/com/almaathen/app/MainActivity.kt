@@ -624,20 +624,37 @@ private fun QuranScreen(padding: PaddingValues) {
 
 @Composable
 private fun AdhkarScreen(padding: PaddingValues) {
-    val adhkar = listOf(
-        "أذكار الصباح" to listOf("أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.", "اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور."),
-        "أذكار المساء" to listOf("أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.", "اللهم بك أمسينا وبك أصبحنا وبك نحيا وبك نموت وإليك المصير."),
-        "أذكار بعد الصلاة" to listOf("أستغفر الله، أستغفر الله، أستغفر الله.", "اللهم أنت السلام ومنك السلام، تباركت يا ذا الجلال والإكرام.")
+    val sections=listOf(
+        "أذكار الصباح" to listOf("أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.","اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور.","رضيت بالله رباً، وبالإسلام ديناً، وبمحمد ﷺ نبياً.","اللهم إني أسألك العفو والعافية في الدنيا والآخرة.","سبحان الله وبحمده."),
+        "أذكار المساء" to listOf("أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.","اللهم بك أمسينا وبك أصبحنا وبك نحيا وبك نموت وإليك المصير.","رضيت بالله رباً، وبالإسلام ديناً، وبمحمد ﷺ نبياً.","اللهم إني أسألك العفو والعافية في الدنيا والآخرة.","أستغفر الله وأتوب إليه."),
+        "أذكار بعد الصلاة" to listOf("أستغفر الله، أستغفر الله، أستغفر الله.","اللهم أنت السلام ومنك السلام، تباركت يا ذا الجلال والإكرام.","سبحان الله، والحمد لله، والله أكبر."),
+        "أذكار متنوعة" to listOf("لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير.","سبحان الله وبحمده، سبحان الله العظيم.","اللهم صل وسلم على نبينا محمد.")
     )
-    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("الأذكار", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
-        item { Text("اقرأ الأذكار وعدّ على أصابعك كما تحب؛ لا توجد سبحة إلكترونية أو عدّاد داخل التطبيق.", color = Color(0xFFD7C2E8), textAlign = TextAlign.Center) }
-        adhkar.forEach { (title, list) ->
+    var expanded by remember { mutableStateOf("أذكار الصباح") }
+    LazyColumn(Modifier.fillMaxSize().padding(padding),contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        item {
+            Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth()) {
+                Text("الأذكار",color=Gold,fontSize=28.sp,fontWeight=FontWeight.Bold)
+                Text("طمأنينة للقلب وذكرٌ لله في يومك",color=Color(0xFFD7C2E8),fontSize=13.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("اقرأ الأذكار على أصابعك كما تحب؛ لا توجد سبحة إلكترونية أو عدّاد داخل التطبيق.",color=Color(0xFFD7C2E8),textAlign=TextAlign.Center,fontSize=12.sp)
+            }
+        }
+        sections.forEach { (title,list) ->
             item {
-                Text(title, color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                list.forEach { dhikr ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Purple)) {
-                        Text(dhikr, Modifier.padding(16.dp), color = Cream, fontSize = 18.sp, lineHeight = 30.sp, textAlign = TextAlign.Right)
+                Card(onClick={expanded=if(expanded==title) "" else title},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=Purple),border=BorderStroke(1.dp,if(expanded==title) Gold else PurpleLight)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                            Text(title,color=Gold,fontSize=19.sp,fontWeight=FontWeight.Bold)
+                            Text(if(expanded==title) "−" else "+",color=Gold,fontSize=24.sp)
+                        }
+                        if(expanded==title) {
+                            Spacer(Modifier.height(10.dp))
+                            list.forEachIndexed { index,dhikr ->
+                                Text(dhikr,color=Cream,fontSize=18.sp,lineHeight=32.sp,textAlign=TextAlign.Right,modifier=Modifier.fillMaxWidth().padding(vertical=10.dp))
+                                if(index<list.lastIndex) HorizontalDivider(color=PurpleLight)
+                            }
+                        } else Text("\${list.size} أذكار",color=Color(0xFFD7C2E8),fontSize=12.sp)
                     }
                 }
             }
