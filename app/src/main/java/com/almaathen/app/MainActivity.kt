@@ -145,7 +145,7 @@ private fun schedulePrayerNotification(context: Context, prayer: PrayerTime) {
     alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, prayer.millis, pending)
 }
 
-private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.now()): List<PrayerTime> {
+private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.now(ZoneId.of("Africa/Tripoli"))): List<PrayerTime> {
     // Local Egyptian-style calculation (Fajr 19.5°, Isha 17.5°, Asr shadow factor 1).
     // No network request is made; times are calculated for Libya's Africa/Tripoli time zone.
     val jd = date.toEpochDay().toDouble() + 2440588.0
@@ -189,7 +189,6 @@ private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.
     }
     val values = listOf(
         "الفجر" to (solarNoon - fajrAngle * 4.0 / 60.0),
-        "الشروق" to (solarNoon - sunriseAngle * 4.0 / 60.0),
         "الظهر" to (solarNoon + 2.0 / 60.0),
         "العصر" to (solarNoon + asrAngle * 4.0 / 60.0),
         "المغرب" to (solarNoon + sunriseAngle * 4.0 / 60.0),
