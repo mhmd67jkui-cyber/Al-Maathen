@@ -393,36 +393,45 @@ private fun PrayerHome(padding: PaddingValues) {
     val duration = "%02d:%02d:%02d".format(delta/3600, (delta%3600)/60, delta%60)
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
-                    val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
-                    if (notifications) {
-                        notifications = false
-                    } else if (Build.VERSION.SDK_INT >= 33 &&
-                        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    } else if (allowed) {
-                        notifications = true
-                        error = null
-                    } else {
-                        notifications = false
-                        error = "الإشعارات محظورة من إعدادات الهاتف. فعّل إشعارات تطبيق المآذن ثم حاول مجدداً."
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text("السلام عليكم", color = Color(0xFFD7C2E8), fontSize = 12.sp)
+                        Text("المآذن", color = Gold, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                        Text("رفيقك إلى الطمأنينة", color = Color(0xFFD7C2E8), fontSize = 11.sp)
                     }
-                }) {
-                    Icon(if(notifications) Icons.Default.NotificationsActive else Icons.Default.Notifications, null, tint = Gold)
-                    Text(if(notifications) "التنبيهات مفعلة" else "تفعيل التنبيهات", color = Gold, fontSize = 11.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        FlagMapMark()
+                        Text("ليبيا", color = Color(0xFFD7C2E8), fontSize = 10.sp)
+                    }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("☾ المآذن", color = Gold, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                    Text("مواقيت الصلاة • الذكر • القرآن", color = Color(0xFFD7C2E8), fontSize = 10.sp)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    FlagMapMark()
-                    Text("ليبيا", color = Color(0xFFD7C2E8), fontSize = 10.sp)
-                }
-                TextButton(onClick = { cityMenu = true }) { Text(city?.name ?: "اختر المدينة", color = Gold) }
-                DropdownMenu(expanded = cityMenu, onDismissRequest = { cityMenu = false }) {
-                    cities.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { city = c; cityMenu = false }) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        OutlinedButton(onClick = { cityMenu = true }, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Gold.copy(alpha = 0.6f))) {
+                            Text(city?.name ?: "اختر المدينة", color = Gold)
+                        }
+                        DropdownMenu(expanded = cityMenu, onDismissRequest = { cityMenu = false }) {
+                            cities.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { city = c; cityMenu = false }) }
+                        }
+                    }
+                    TextButton(onClick = {
+                        val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                        if (notifications) {
+                            notifications = false
+                        } else if (Build.VERSION.SDK_INT >= 33 &&
+                            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } else if (allowed) {
+                            notifications = true
+                            error = null
+                        } else {
+                            notifications = false
+                            error = "الإشعارات محظورة من إعدادات الهاتف. فعّل إشعارات تطبيق المآذن ثم حاول مجدداً."
+                        }
+                    }) {
+                        Icon(if (notifications) Icons.Default.NotificationsActive else Icons.Default.Notifications, null, tint = Gold)
+                        Text(if (notifications) "التنبيهات مفعلة" else "تفعيل التنبيهات", color = Gold, fontSize = 11.sp)
+                    }
                 }
             }
         }
