@@ -169,35 +169,58 @@ private suspend fun fetchPrayerTimes(city: City): List<PrayerTime> = withContext
     }
 }
 
+private fun readApiResponse(connection: HttpURLConnection): JSONObject {
+    val status = connection.responseCode
+    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+    if (status !in 200..299) error("HTTP $status")
+    return JSONObject(body)
+}
+
 private suspend fun fetchSurahs(): List<Surah> = withContext(Dispatchers.IO) {
-    val connection = URL("https://api.alquran.cloud/v1/surah").openConnection() as HttpURLConnection
-    connection.connectTimeout = 10000
-    connection.readTimeout = 12000
+    val connection = (URL("https://api.alquran.cloud/v1/surah").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 20000
+        requestMethod = "GET"
+    }
     try {
-        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val root = readApiResponse(connection)
+        if (root.optInt("code") != 200) error(root.optString("status", "Quran API error"))
         val arr = root.getJSONArray("data")
+        if (arr.length() != 114) error("Incomplete surah index")
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Surah(o.getInt("number"), o.getString("name"), o.getString("englishName"), o.getInt("numberOfAyahs"))
         }
-    } finally { connection.disconnect() }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private suspend fun fetchAyahs(number: Int): List<Ayah> = withContext(Dispatchers.IO) {
-    val connection = URL("https://api.alquran.cloud/v1/surah/$number/editions/quran-uthmani,ar.alafasy").openConnection() as HttpURLConnection
-    connection.connectTimeout = 10000
-    connection.readTimeout = 15000
+    require(number in 1..114) { "Invalid surah number" }
+    val connection = (URL("https://api.alquran.cloud/v1/surah/$number/editions/quran-uthmani,ar.alafasy").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 25000
+        requestMethod = "GET"
+    }
     try {
-        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val root = readApiResponse(connection)
+        if (root.optInt("code") != 200) error(root.optString("status", "Quran API error"))
         val editions = root.getJSONArray("data")
+        if (editions.length() < 2) error("Quran text/audio edition missing")
         val textArray = editions.getJSONObject(0).getJSONArray("ayahs")
         val audioArray = editions.getJSONObject(1).getJSONArray("ayahs")
+        if (textArray.length() == 0 || textArray.length() != audioArray.length()) error("Incomplete surah data")
         (0 until textArray.length()).map { i ->
             val t = textArray.getJSONObject(i)
             val a = audioArray.getJSONObject(i)
-            Ayah(t.getInt("numberInSurah"), t.getString("text"), a.optString("audio").takeIf { it.isNotBlank() && it != "null" })
+            val audio = a.optString("audio").takeIf { it.startsWith("https://") }
+            Ayah(t.getInt("numberInSurah"), t.getString("text"), audio)
         }
-    } finally { connection.disconnect() }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private fun qiblaBearing(latitude: Double, longitude: Double): Float {
@@ -275,8 +298,11 @@ private fun PrayerHome(padding: PaddingValues) {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showPrevious by remember { mutableStateOf(false) }
-    var notifications by remember { mutableStateOf(false) }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> notifications = granted }
+    var notifications by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifications = granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!notifications) error = "لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات التطبيق في الهاتف."
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while(true) { now = System.currentTimeMillis(); delay(1000) } }
     LaunchedEffect(city) {
@@ -294,9 +320,19 @@ private fun PrayerHome(padding: PaddingValues) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    if (notifications) {
+                        notifications = false
+                    } else if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    } else notifications = !notifications
+                    } else if (allowed) {
+                        notifications = true
+                        error = null
+                    } else {
+                        notifications = false
+                        error = "الإشعارات محظورة من إعدادات الهاتف. فعّل إشعارات تطبيق المآذن ثم حاول مجدداً."
+                    }
                 }) {
                     Icon(if(notifications) Icons.Default.NotificationsActive else Icons.Default.Notifications, null, tint = Gold)
                     Text(if(notifications) "التنبيهات مفعلة" else "تفعيل التنبيهات", color = Gold, fontSize = 11.sp)
@@ -331,8 +367,23 @@ private fun PrayerHome(padding: PaddingValues) {
                     if(notifications && next != null) {
                         Spacer(Modifier.height(8.dp))
                         Button(onClick = {
-                            try { schedulePrayerNotification(context, next); error = "تمت جدولة التنبيه القادم. اسمح بالإشعارات من إعدادات الهاتف." }
-                            catch (_: Exception) { error = "تعذر جدولة التنبيه على هذا الجهاز." }
+                            val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                            if (!allowed) {
+                                notifications = false
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    error = "فعّل إشعارات تطبيق المآذن من إعدادات الهاتف أولاً."
+                                }
+                            } else {
+                                try {
+                                    schedulePrayerNotification(context, next)
+                                    error = "تمت جدولة تنبيه الصلاة القادمة."
+                                } catch (_: Exception) {
+                                    error = "تعذر جدولة التنبيه على هذا الجهاز."
+                                }
+                            }
                         }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Night)) { Text("جدولة تنبيه الصلاة القادمة") }
                     }
                 }
@@ -348,31 +399,71 @@ private fun QuranScreen(padding: PaddingValues) {
     var surahs by remember { mutableStateOf<List<Surah>>(emptyList()) }
     var selected by remember { mutableStateOf<Surah?>(null) }
     var ayahs by remember { mutableStateOf<List<Ayah>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var loadingSurahs by remember { mutableStateOf(true) }
+    var loadingAyahs by remember { mutableStateOf(false) }
+    var surahError by remember { mutableStateOf<String?>(null) }
+    var ayahError by remember { mutableStateOf<String?>(null) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    var playing by remember { mutableStateOf(false) }
+    var playingAyah by remember { mutableIntStateOf(-1) }
+
     LaunchedEffect(Unit) {
-        loading = true
-        try { surahs = fetchSurahs() } catch (_: Exception) { error = "تعذر تحميل فهرس السور. تحقق من الإنترنت." }
-        loading = false
+        loadingSurahs = true
+        surahError = null
+        try {
+            surahs = fetchSurahs()
+        } catch (_: Exception) {
+            surahError = "تعذر تحميل فهرس السور. تحقق من الإنترنت ثم أعد المحاولة."
+        } finally {
+            loadingSurahs = false
+        }
     }
-    DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
-    LaunchedEffect(selected) {
-        val s = selected ?: return@LaunchedEffect
-        loading = true
-        try { ayahs = fetchAyahs(s.number); error = null } catch (_: Exception) { error = "تعذر تحميل الآيات أو الصوت. تحقق من الإنترنت." }
-        loading = false
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { player?.stop() }
+            runCatching { player?.release() }
+            player = null
+        }
     }
-    if(selected == null) {
+
+    LaunchedEffect(selected?.number) {
+        val current = selected ?: return@LaunchedEffect
+        ayahs = emptyList()
+        ayahError = null
+        loadingAyahs = true
+        runCatching { fetchAyahs(current.number) }
+            .onSuccess { ayahs = it }
+            .onFailure { ayahError = "تعذر تحميل آيات السورة. تحقق من الإنترنت واضغط إعادة المحاولة." }
+        loadingAyahs = false
+    }
+
+    if (selected == null) {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
-            item { Text("القرآن الكريم", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = TextAlign.Center) }
-            if(loading) item { CircularProgressIndicator(color = Gold) }
-            if(error != null) item { Text(error!!, color = Color(0xFFFFB4AB)) }
-            items(surahs) { s ->
+            item {
+                Text("القرآن الكريم", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = TextAlign.Center)
+            }
+            if (loadingSurahs) item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Gold)
+                }
+            }
+            if (surahError != null) item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Text(surahError!!, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center)
+                    TextButton(onClick = {
+                        surahError = null
+                        loadingSurahs = true
+                    }) { Text("إعادة المحاولة", color = Gold) }
+                }
+            }
+            items(surahs, key = { it.number }) { s ->
                 Card(onClick = {
-                    selected = s; loading = true; error = null
-                }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Purple)) {
+                    selected = s
+                    ayahs = emptyList()
+                    ayahError = null
+                }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = Purple)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${s.ayahs} آية", color = Color(0xFFD5C2E5))
                         Text(s.name, color = Cream, fontWeight = FontWeight.Bold)
@@ -384,32 +475,81 @@ private fun QuranScreen(padding: PaddingValues) {
     } else {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { selected = null; ayahs = emptyList(); player?.release(); player = null }) { Text("السور", color = Gold) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        selected = null
+                        ayahs = emptyList()
+                        runCatching { player?.stop() }
+                        runCatching { player?.release() }
+                        player = null
+                        playingAyah = -1
+                    }) { Text("السور", color = Gold) }
                     Text(selected!!.name, color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("رواية حفص • نص عثماني", color = Color(0xFFD7C2E8), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                if(loading) CircularProgressIndicator(color = Gold)
-                if(error != null) Text(error!!, color = Color(0xFFFFB4AB))
+                Text("رواية حفص • نص عثماني", color = Color(0xFFD7C2E8),
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                if (loadingAyahs) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Gold)
+                }
+                if (ayahError != null) Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(ayahError!!, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center)
+                    TextButton(onClick = {
+                        val retry = selected
+                        if (retry != null) {
+                            ayahs = emptyList()
+                            ayahError = null
+                            loadingAyahs = true
+                            // Changing the selected key restarts the keyed loader.
+                            selected = null
+                            selected = retry
+                        }
+                    }) { Text("إعادة المحاولة", color = Gold) }
+                }
             }
-            items(ayahs) { ayah ->
+            items(ayahs, key = { it.number }) { ayah ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    Text(ayah.text, color = Cream, fontSize = 23.sp, lineHeight = 42.sp, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(ayah.text, color = Cream, fontSize = 23.sp, lineHeight = 42.sp,
+                        textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
                         Text("آية ${ayah.number}", color = Gold, fontSize = 12.sp)
-                        TextButton(onClick = {
-                            val url = ayah.audio
-                            if(url != null) {
-                                player?.release()
+                        TextButton(enabled = ayah.audio != null, onClick = {
+                            val audioUrl = ayah.audio ?: return@TextButton
+                            runCatching { player?.release() }
+                            player = null
+                            playingAyah = -1
+                            try {
                                 player = MediaPlayer().apply {
-                                    setDataSource(url)
-                                    setOnPreparedListener { it.start(); playing = true }
-                                    setOnCompletionListener { playing = false }
-                                    setOnErrorListener { _,_,_ -> playing = false; true }
+                                    setOnPreparedListener { media ->
+                                        media.start()
+                                        playingAyah = ayah.number
+                                    }
+                                    setOnCompletionListener {
+                                        playingAyah = -1
+                                        it.release()
+                                        if (player === it) player = null
+                                    }
+                                    setOnErrorListener { media, _, _ ->
+                                        playingAyah = -1
+                                        media.release()
+                                        if (player === media) player = null
+                                        true
+                                    }
+                                    setDataSource(audioUrl)
                                     prepareAsync()
                                 }
+                            } catch (_: Exception) {
+                                runCatching { player?.release() }
+                                player = null
+                                playingAyah = -1
+                                ayahError = "تعذر تشغيل التلاوة. حاول مرة أخرى."
                             }
-                        }) { Text(if(playing) "تشغيل الصوت" else "استمع للآية", color = Gold) }
+                        }) {
+                            Text(if (playingAyah == ayah.number) "جارٍ التشغيل" else "استمع للآية",
+                                color = if (ayah.audio == null) Color.Gray else Gold)
+                        }
                     }
                     HorizontalDivider(color = PurpleLight)
                 }
