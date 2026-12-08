@@ -401,12 +401,14 @@ private fun QuranScreen(padding: PaddingValues) {
     var ayahs by remember { mutableStateOf<List<Ayah>>(emptyList()) }
     var loadingSurahs by remember { mutableStateOf(true) }
     var loadingAyahs by remember { mutableStateOf(false) }
+    var surahRetry by remember { mutableIntStateOf(0) }
+    var ayahRetry by remember { mutableIntStateOf(0) }
     var surahError by remember { mutableStateOf<String?>(null) }
     var ayahError by remember { mutableStateOf<String?>(null) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playingAyah by remember { mutableIntStateOf(-1) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(surahRetry) {
         loadingSurahs = true
         surahError = null
         try {
@@ -426,7 +428,7 @@ private fun QuranScreen(padding: PaddingValues) {
         }
     }
 
-    LaunchedEffect(selected?.number) {
+    LaunchedEffect(selected?.number, ayahRetry) {
         val current = selected ?: return@LaunchedEffect
         ayahs = emptyList()
         ayahError = null
@@ -453,7 +455,7 @@ private fun QuranScreen(padding: PaddingValues) {
                     Text(surahError!!, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center)
                     TextButton(onClick = {
                         surahError = null
-                        loadingSurahs = true
+                        surahRetry++
                     }) { Text("إعادة المحاولة", color = Gold) }
                 }
             }
@@ -496,15 +498,9 @@ private fun QuranScreen(padding: PaddingValues) {
                     modifier = Modifier.fillMaxWidth()) {
                     Text(ayahError!!, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center)
                     TextButton(onClick = {
-                        val retry = selected
-                        if (retry != null) {
-                            ayahs = emptyList()
-                            ayahError = null
-                            loadingAyahs = true
-                            // Changing the selected key restarts the keyed loader.
-                            selected = null
-                            selected = retry
-                        }
+                        ayahs = emptyList()
+                        ayahError = null
+                        ayahRetry++
                     }) { Text("إعادة المحاولة", color = Gold) }
                 }
             }
