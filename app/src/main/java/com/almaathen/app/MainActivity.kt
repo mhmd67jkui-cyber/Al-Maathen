@@ -476,6 +476,7 @@ private fun QuranScreen(padding: PaddingValues) {
     var ayahError by remember { mutableStateOf<String?>(null) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playingAyah by remember { mutableIntStateOf(-1) }
+    var searchQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(surahRetry) {
         loadingSurahs = true
@@ -511,8 +512,13 @@ private fun QuranScreen(padding: PaddingValues) {
     if (selected == null) {
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
             item {
-                Text("القرآن الكريم", color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp), textAlign = TextAlign.Center)
+                Text("القرآن الكريم", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().padding(top=10.dp), textAlign = TextAlign.Center)
+                Text("تصفّح السور واستمع إلى التلاوة",color=Color(0xFFD7C2E8),fontSize=12.sp,
+                    modifier=Modifier.fillMaxWidth().padding(bottom=12.dp),textAlign=TextAlign.Center)
+                OutlinedTextField(value=searchQuery,onValueChange={searchQuery=it},modifier=Modifier.fillMaxWidth(),
+                    singleLine=true,placeholder={Text("ابحث عن سورة بالاسم أو الرقم")},shape=RoundedCornerShape(18.dp),
+                    colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Gold,unfocusedBorderColor=PurpleLight,cursorColor=Gold))
             }
             if (loadingSurahs) item {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -528,7 +534,7 @@ private fun QuranScreen(padding: PaddingValues) {
                     }) { Text("إعادة المحاولة", color = Gold) }
                 }
             }
-            items(surahs, key = { it.number }) { s ->
+            items(surahs.filter { it.name.contains(searchQuery.trim(),ignoreCase=true) || it.number.toString().contains(searchQuery.trim()) }, key = { it.number }) { s ->
                 Card(onClick = {
                     selected = s
                     ayahs = emptyList()
