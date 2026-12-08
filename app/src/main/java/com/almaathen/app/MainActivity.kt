@@ -523,7 +523,7 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeFeatureTile("القرآن الكريم", "اقرأ وتدبّر واستمع", Icons.Default.MenuBook, Modifier.weight(1f)) { onNavigate("القرآن") }
+                HomeFeatureTile("القرآن الكريم", "قراءة المصحف دون صوت", Icons.Default.MenuBook, Modifier.weight(1f)) { onNavigate("القرآن") }
                 HomeFeatureTile("الأذكار", "لا يوجد عدّاد إلكتروني", Icons.Default.Star, Modifier.weight(1f)) { onNavigate("الأذكار") }
             }
         }
