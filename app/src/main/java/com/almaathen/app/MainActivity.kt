@@ -269,7 +269,6 @@ private fun MainHome() {
 @Composable
 private fun PrayerHome(padding: PaddingValues) {
     val context = LocalContext.current
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> notifications = granted }
     var city by remember { mutableStateOf<City?>(null) }
     var cityMenu by remember { mutableStateOf(false) }
     var prayers by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
@@ -277,6 +276,7 @@ private fun PrayerHome(padding: PaddingValues) {
     var loading by remember { mutableStateOf(false) }
     var showPrevious by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(false) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> notifications = granted }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while(true) { now = System.currentTimeMillis(); delay(1000) } }
     LaunchedEffect(city) {
