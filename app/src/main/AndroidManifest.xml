@@ -5,6 +5,7 @@
     <application
         android:allowBackup="true"
         android:label="المآذن"
+        android:icon="@drawable/ic_maathen"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
