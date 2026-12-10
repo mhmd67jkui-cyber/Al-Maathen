@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.content.pm.PackageManager
@@ -53,9 +52,6 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.ZoneId
@@ -201,77 +197,57 @@ private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.
     }
 }
 
-private fun readApiResponse(connection: HttpURLConnection): JSONObject {
-    val status = connection.responseCode
-    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-    if (status !in 200..299) error("HTTP $status")
-    return JSONObject(body)
-}
+private val arabicSurahNames = listOf(
+    "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس",
+    "هود", "يوسف", "الرعد", "إبراهيم", "الحجر", "النحل", "الإسراء", "الكهف", "مريم", "طه",
+    "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء", "النمل", "القصص", "العنكبوت", "الروم",
+    "لقمان", "السجدة", "الأحزاب", "سبأ", "فاطر", "يس", "الصافات", "ص", "الزمر", "غافر",
+    "فصلت", "الشورى", "الزخرف", "الدخان", "الجاثية", "الأحقاف", "محمد", "الفتح", "الحجرات", "ق",
+    "الذاريات", "الطور", "النجم", "القمر", "الرحمن", "الواقعة", "الحديد", "المجادلة", "الحشر", "الممتحنة",
+    "الصف", "الجمعة", "المنافقون", "التغابن", "الطلاق", "التحريم", "الملك", "القلم", "الحاقة", "المعارج",
+    "نوح", "الجن", "المزمل", "المدثر", "القيامة", "الإنسان", "المرسلات", "النبأ", "النازعات", "عبس",
+    "التكوير", "الانفطار", "المطففين", "الانشقاق", "البروج", "الطارق", "الأعلى", "الغاشية", "الفجر", "البلد",
+    "الشمس", "الليل", "الضحى", "الشرح", "التين", "العلق", "القدر", "البينة", "الزلزلة", "العاديات",
+    "القارعة", "التكاثر", "العصر", "الهمزة", "الفيل", "قريش", "الماعون", "الكوثر", "الكافرون", "النصر",
+    "المسد", "الإخلاص", "الفلق", "الناس"
+)
 
 private suspend fun fetchSurahs(context: Context): List<Surah> = withContext(Dispatchers.IO) {
-    val prefs = context.getSharedPreferences("almaathen_quran", Context.MODE_PRIVATE)
-    val cached = prefs.getString("surah_index", null)
-    if (!cached.isNullOrBlank()) {
-        val arr = org.json.JSONArray(cached)
-        return@withContext (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Surah(o.getInt("number"), o.getString("name"), o.getString("englishName"), o.getInt("numberOfAyahs"))
+    val verseCounts = mutableMapOf<Int, Int>()
+    context.assets.open("quran-uthmani.txt").bufferedReader(Charsets.UTF_8).useLines { rows ->
+        rows.forEach { line ->
+            val fields = line.split('|', limit = 3)
+            if (fields.size == 3) {
+                val surahNumber = fields[0].toIntOrNull()
+                val ayahNumber = fields[1].toIntOrNull()
+                if (surahNumber != null && ayahNumber != null && surahNumber in 1..114 && ayahNumber > 0) {
+                    verseCounts[surahNumber] = maxOf(verseCounts[surahNumber] ?: 0, ayahNumber)
+                }
+            }
         }
     }
-    val connection = (URL("https://api.alquran.cloud/v1/surah").openConnection() as HttpURLConnection).apply {
-        connectTimeout = 15000
-        readTimeout = 20000
-        requestMethod = "GET"
+    val totalAyahs = verseCounts.values.sum()
+    check(verseCounts.size == 114 && totalAyahs == 6236 && arabicSurahNames.size == 114) {
+        "Bundled Quran data validation failed"
     }
-    try {
-        val root = readApiResponse(connection)
-        if (root.optInt("code") != 200) error(root.optString("status", "Quran API error"))
-        val arr = root.getJSONArray("data")
-        if (arr.length() != 114) error("Incomplete surah index")
-        prefs.edit().putString("surah_index", arr.toString()).apply()
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Surah(o.getInt("number"), o.getString("name"), o.getString("englishName"), o.getInt("numberOfAyahs"))
-        }
-    } finally {
-        connection.disconnect()
+    (1..114).map { number ->
+        Surah(number, arabicSurahNames[number - 1], "", verseCounts[number] ?: error("Missing surah $number"))
     }
 }
 
 private suspend fun fetchAyahs(context: Context, number: Int): List<Ayah> = withContext(Dispatchers.IO) {
     require(number in 1..114) { "Invalid surah number" }
-    val prefs = context.getSharedPreferences("almaathen_quran", Context.MODE_PRIVATE)
-    val cacheKey = "surah_$number"
-    val cached = prefs.getString(cacheKey, null)
-    if (!cached.isNullOrBlank()) {
-        val arr = org.json.JSONArray(cached)
-        return@withContext (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Ayah(o.getInt("number"), o.getString("text"), null)
-        }
+    val result = context.assets.open("quran-uthmani.txt").bufferedReader(Charsets.UTF_8).useLines { rows ->
+        rows.mapNotNull { line ->
+            val fields = line.split('|', limit = 3)
+            if (fields.size == 3 && fields[0].toIntOrNull() == number) {
+                val ayahNumber = fields[1].toIntOrNull()
+                if (ayahNumber != null && ayahNumber > 0) Ayah(ayahNumber, fields[2], null) else null
+            } else null
+        }.toList()
     }
-    val connection = (URL("https://api.alquran.cloud/v1/surah/$number/quran-uthmani").openConnection() as HttpURLConnection).apply {
-        connectTimeout = 15000
-        readTimeout = 25000
-        requestMethod = "GET"
-    }
-    try {
-        val root = readApiResponse(connection)
-        if (root.optInt("code") != 200) error(root.optString("status", "Quran API error"))
-        val data = root.getJSONObject("data").getJSONArray("ayahs")
-        if (data.length() == 0) error("Empty surah data")
-        val saved = org.json.JSONArray()
-        val result = (0 until data.length()).map { i ->
-            val a = data.getJSONObject(i)
-            saved.put(JSONObject().put("number", a.getInt("numberInSurah")).put("text", a.getString("text")))
-            Ayah(a.getInt("numberInSurah"), a.getString("text"), null)
-        }
-        prefs.edit().putString(cacheKey, saved.toString()).apply()
-        result
-    } finally {
-        connection.disconnect()
-    }
+    check(result.isNotEmpty()) { "Surah text missing from bundled Quran data" }
+    result
 }
 
 private fun qiblaBearing(latitude: Double, longitude: Double): Float {
@@ -579,7 +555,7 @@ private fun QuranScreen(padding: PaddingValues) {
         try {
             surahs = fetchSurahs(context)
         } catch (_: Exception) {
-            surahError = "تعذر تحميل فهرس السور. اتصل بالإنترنت مرة واحدة لحفظه على الجهاز."
+            surahError = "تعذر قراءة فهرس القرآن المضمّن في التطبيق. أعد تثبيت النسخة أو حدّثها."
         } finally {
             loadingSurahs = false
         }
@@ -596,7 +572,7 @@ private fun QuranScreen(padding: PaddingValues) {
                 context.getSharedPreferences("almaathen_quran", Context.MODE_PRIVATE)
                     .edit().putInt("last_surah", current.number).apply()
             }
-            .onFailure { ayahError = "تعذر تحميل السورة. اتصل بالإنترنت أول مرة لحفظها، ثم ستقرأها دون اتصال." }
+            .onFailure { ayahError = "تعذر قراءة السورة من ملف القرآن المضمّن. أعد تثبيت النسخة أو حدّثها." }
         loadingAyahs = false
     }
 
@@ -605,7 +581,7 @@ private fun QuranScreen(padding: PaddingValues) {
             item {
                 Text("القرآن الكريم", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth().padding(top=10.dp), textAlign = TextAlign.Center)
-                Text("قراءة المصحف • يُحفظ ما تفتحه على جهازك للقراءة دون إنترنت",
+                Text("المصحف كاملاً محفوظ داخل التطبيق • قراءة دون إنترنت",
                     color=Color(0xFFD7C2E8),fontSize=12.sp,
                     modifier=Modifier.fillMaxWidth().padding(bottom=12.dp),textAlign=TextAlign.Center)
                 OutlinedTextField(value=searchQuery,onValueChange={searchQuery=it},modifier=Modifier.fillMaxWidth(),
