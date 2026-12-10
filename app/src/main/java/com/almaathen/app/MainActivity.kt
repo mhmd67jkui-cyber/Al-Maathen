@@ -84,16 +84,64 @@ private val PurpleLight = Color(0xFF35164D)
 private val Gold = Color(0xFFE9BD61)
 private val Cream = Color(0xFFFFF4DE)
 
-private data class City(val name: String, val latitude: Double, val longitude: Double)
+private data class City(val name: String, val latitude: Double, val longitude: Double, val timeZone: String = "Africa/Tripoli")
 private val cities = listOf(
-    City("الأبيار", 32.1900, 20.5960),
-    City("بنغازي", 32.1167, 20.0667),
-    City("طرابلس", 32.8872, 13.1913),
-    City("البيضاء", 32.7627, 21.7551),
-    City("درنة", 32.7670, 22.6367),
-    City("مصراتة", 32.3754, 15.0925),
-    City("سبها", 27.0377, 14.4283),
-    City("طبرق", 32.0836, 23.9764)
+    City("الأبيار - ليبيا", 32.1900, 20.5960),
+    City("بنغازي - ليبيا", 32.1167, 20.0667),
+    City("طرابلس - ليبيا", 32.8872, 13.1913),
+    City("البيضاء - ليبيا", 32.7627, 21.7551),
+    City("درنة - ليبيا", 32.7670, 22.6367),
+    City("مصراتة - ليبيا", 32.3754, 15.0925),
+    City("سبها - ليبيا", 27.0377, 14.4283),
+    City("طبرق - ليبيا", 32.0836, 23.9764),
+    City("القاهرة - مصر", 30.0444, 31.2357, "Africa/Cairo"),
+    City("الإسكندرية - مصر", 31.2001, 29.9187, "Africa/Cairo"),
+    City("تونس - تونس", 36.8065, 10.1815, "Africa/Tunis"),
+    City("الجزائر - الجزائر", 36.7538, 3.0588, "Africa/Algiers"),
+    City("الدار البيضاء - المغرب", 33.5731, -7.5898, "Africa/Casablanca"),
+    City("الرياض - السعودية", 24.7136, 46.6753, "Asia/Riyadh"),
+    City("مكة المكرمة - السعودية", 21.3891, 39.8579, "Asia/Riyadh"),
+    City("المدينة المنورة - السعودية", 24.5247, 39.5692, "Asia/Riyadh"),
+    City("جدة - السعودية", 21.4858, 39.1925, "Asia/Riyadh"),
+    City("دبي - الإمارات", 25.2048, 55.2708, "Asia/Dubai"),
+    City("أبوظبي - الإمارات", 24.4539, 54.3773, "Asia/Dubai"),
+    City("الدوحة - قطر", 25.2854, 51.5310, "Asia/Qatar"),
+    City("الكويت - الكويت", 29.3759, 47.9774, "Asia/Kuwait"),
+    City("المنامة - البحرين", 26.2235, 50.5876, "Asia/Bahrain"),
+    City("عمّان - الأردن", 31.9539, 35.9106, "Asia/Amman"),
+    City("بيروت - لبنان", 33.8938, 35.5018, "Asia/Beirut"),
+    City("دمشق - سوريا", 33.5138, 36.2765, "Asia/Damascus"),
+    City("بغداد - العراق", 33.3152, 44.3661, "Asia/Baghdad"),
+    City("إسطنبول - تركيا", 41.0082, 28.9784, "Europe/Istanbul"),
+    City("طهران - إيران", 35.6890, 51.3890, "Asia/Tehran"),
+    City("كراتشي - باكستان", 24.8607, 67.0011, "Asia/Karachi"),
+    City("إسلام آباد - باكستان", 33.6844, 73.0479, "Asia/Karachi"),
+    City("نيودلهي - الهند", 28.6139, 77.2090, "Asia/Kolkata"),
+    City("دكا - بنغلاديش", 23.8103, 90.4125, "Asia/Dhaka"),
+    City("كوالالمبور - ماليزيا", 3.1390, 101.6869, "Asia/Kuala_Lumpur"),
+    City("جاكرتا - إندونيسيا", -6.2088, 106.8456, "Asia/Jakarta"),
+    City("سنغافورة", 1.3521, 103.8198, "Asia/Singapore"),
+    City("طوكيو - اليابان", 35.6762, 139.6503, "Asia/Tokyo"),
+    City("لندن - بريطانيا", 51.5072, -0.1276, "Europe/London"),
+    City("باريس - فرنسا", 48.8566, 2.3522, "Europe/Paris"),
+    City("برلين - ألمانيا", 52.5200, 13.4050, "Europe/Berlin"),
+    City("روما - إيطاليا", 41.9028, 12.4964, "Europe/Rome"),
+    City("مدريد - إسبانيا", 40.4168, -3.7038, "Europe/Madrid"),
+    City("موسكو - روسيا", 55.7558, 37.6173, "Europe/Moscow"),
+    City("نيويورك - أمريكا", 40.7128, -74.0060, "America/New_York"),
+    City("واشنطن - أمريكا", 38.9072, -77.0369, "America/New_York"),
+    City("شيكاغو - أمريكا", 41.8781, -87.6298, "America/Chicago"),
+    City("لوس أنجلوس - أمريكا", 34.0522, -118.2437, "America/Los_Angeles"),
+    City("تورونتو - كندا", 43.6532, -79.3832, "America/Toronto"),
+    City("مكسيكو سيتي - المكسيك", 19.4326, -99.1332, "America/Mexico_City"),
+    City("ساو باولو - البرازيل", -23.5505, -46.6333, "America/Sao_Paulo"),
+    City("بوينس آيرس - الأرجنتين", -34.6037, -58.3816, "America/Argentina/Buenos_Aires"),
+    City("كيب تاون - جنوب أفريقيا", -33.9249, 18.4241, "Africa/Johannesburg"),
+    City("لاغوس - نيجيريا", 6.5244, 3.3792, "Africa/Lagos"),
+    City("نيروبي - كينيا", -1.2921, 36.8219, "Africa/Nairobi"),
+    City("سيدني - أستراليا", -33.8688, 151.2093, "Australia/Sydney"),
+    City("ملبورن - أستراليا", -37.8136, 144.9631, "Australia/Melbourne"),
+    City("أوكلاند - نيوزيلندا", -36.8509, 174.7645, "Pacific/Auckland")
 )
 private data class PrayerTime(val name: String, val time: String, val millis: Long)
 private data class Surah(val number: Int, val name: String, val englishName: String, val ayahs: Int)
@@ -142,9 +190,9 @@ private fun schedulePrayerNotification(context: Context, prayer: PrayerTime) {
     alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, prayer.millis, pending)
 }
 
-private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.now(ZoneId.of("Africa/Tripoli"))): List<PrayerTime> {
+private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.now(ZoneId.of(city.timeZone))): List<PrayerTime> {
     // Local Egyptian-style calculation (Fajr 19.5°, Isha 17.5°, Asr shadow factor 1).
-    // No network request is made; times are calculated for Libya's Africa/Tripoli time zone.
+    // No network request is made; local time zone and daylight-saving rules come from the selected city.
     val jd = date.toEpochDay().toDouble() + 2440588.0
     val n = jd - 2451545.0
     fun radians(deg: Double) = deg * PI / 180.0
@@ -161,7 +209,8 @@ private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.
     if (equationOfTime < -180.0) equationOfTime += 360.0
     val latitude = radians(city.latitude)
     val longitude = city.longitude
-    val timezone = 2.0
+    val zoneId = ZoneId.of(city.timeZone)
+    val timezone = date.atTime(12, 0).atZone(zoneId).offset.totalSeconds / 3600.0
     val solarNoon = 12.0 + timezone - longitude / 15.0 - equationOfTime / 60.0
 
     fun hourAngle(altitudeDegrees: Double): Double {
@@ -181,7 +230,7 @@ private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.
         totalMinutes = ((totalMinutes % 1440) + 1440) % 1440
         val h = totalMinutes / 60
         val m = totalMinutes % 60
-        val instant = date.atStartOfDay(ZoneId.of("Africa/Tripoli")).plusMinutes(totalMinutes.toLong()).toInstant()
+        val instant = date.atStartOfDay(zoneId).plusMinutes(totalMinutes.toLong()).toInstant()
         return String.format(Locale.US, "%02d:%02d", h, m) to instant.toEpochMilli()
     }
     val values = listOf(
