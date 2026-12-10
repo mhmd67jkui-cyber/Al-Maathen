@@ -386,23 +386,32 @@ private fun FlagMapMark() {
 @Composable
 private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
     val context = LocalContext.current
-    var city by remember { mutableStateOf<City?>(cities.first()) }
+    val localSettings = remember { context.getSharedPreferences("almaathen", Context.MODE_PRIVATE) }
+    var city by remember {
+        mutableStateOf<City?>(cities.firstOrNull { it.name == localSettings.getString("city_name", null) } ?: cities.first())
+    }
     var cityMenu by remember { mutableStateOf(false) }
     var prayers by remember { mutableStateOf<List<PrayerTime>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showPrevious by remember { mutableStateOf(false) }
-    var notifications by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    var notifications by remember {
+        mutableStateOf(localSettings.getBoolean("notifications_enabled", NotificationManagerCompat.from(context).areNotificationsEnabled()))
+    }
     var iqamaOffset by remember { mutableIntStateOf(context.getSharedPreferences("almaathen", Context.MODE_PRIVATE).getInt("iqama_offset", 15)) }
     var showIqamaSettings by remember { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notifications = granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
         if (!notifications) error = "لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات التطبيق في الهاتف."
     }
+    LaunchedEffect(notifications) {
+        localSettings.edit().putBoolean("notifications_enabled", notifications).apply()
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while(true) { now = System.currentTimeMillis(); delay(1000) } }
     LaunchedEffect(city) {
         val selectedCity = city ?: return@LaunchedEffect
+        localSettings.edit().putString("city_name", selectedCity.name).apply()
         loading = true; error = null
         prayers = calculatePrayerTimesOffline(selectedCity)
         loading = false
@@ -694,9 +703,12 @@ private fun AdhkarScreen(padding: PaddingValues) {
 
 @Composable
 private fun QiblaScreen(padding: PaddingValues) {
-    var city by remember { mutableStateOf(cities.first()) }
-    var azimuth by remember { mutableFloatStateOf(0f) }
     val context=LocalContext.current
+    val localSettings = remember { context.getSharedPreferences("almaathen", Context.MODE_PRIVATE) }
+    var city by remember {
+        mutableStateOf(cities.firstOrNull { it.name == localSettings.getString("city_name", null) } ?: cities.first())
+    }
+    var azimuth by remember { mutableFloatStateOf(0f) }
     val lifecycleOwner=LocalLifecycleOwner.current
     val manager=remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     val sensor=remember { manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
@@ -725,7 +737,7 @@ private fun QiblaScreen(padding: PaddingValues) {
         Box {
             OutlinedButton(onClick={cityMenu=true},shape=RoundedCornerShape(24.dp)) { Text(city.name,color=Gold) }
             DropdownMenu(expanded=cityMenu,onDismissRequest={cityMenu=false}) {
-                cities.forEach { c -> DropdownMenuItem(text={Text(c.name)},onClick={city=c;cityMenu=false}) }
+                cities.forEach { c -> DropdownMenuItem(text={Text(c.name)},onClick={city=c;localSettings.edit().putString("city_name",c.name).apply();cityMenu=false}) }
             }
         }
         Box(Modifier.size(290.dp).background(Color(0xFF160B22),RoundedCornerShape(160.dp)),contentAlignment=Alignment.Center) {
