@@ -157,7 +157,13 @@ class MainActivity : ComponentActivity() {
 
 class PrayerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val settings = context.getSharedPreferences("almaathen", Context.MODE_PRIVATE)
+        if (!settings.getBoolean("notifications_enabled", false)) return
         val prayer = intent.getStringExtra("prayer") ?: "الصلاة"
+        val cityName = intent.getStringExtra("city_name")
+        val city = cities.firstOrNull { it.name == cityName } ?: cities.first()
+        val nextDate = LocalDate.now(ZoneId.of(city.timeZone)).plusDays(1)
+        schedulePrayerNotificationsForDate(context, city, nextDate, onlyFuture = false)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel("prayer_times", "تنبيهات الصلاة", NotificationManager.IMPORTANCE_HIGH))
@@ -180,14 +186,63 @@ private fun Context.createPrayerChannel() {
     }
 }
 
-private fun schedulePrayerNotification(context: Context, prayer: PrayerTime) {
-    val intent = Intent(context, PrayerAlarmReceiver::class.java).putExtra("prayer", prayer.name)
+private fun prayerRequestCode(prayer: PrayerTime, city: City): Int {
+    val day = java.time.Instant.ofEpochMilli(prayer.millis).atZone(ZoneId.of(city.timeZone)).toLocalDate()
+    return "${city.name}_${prayer.name}_$day".hashCode()
+}
+
+private fun schedulePrayerNotification(context: Context, prayer: PrayerTime, city: City) {
+    val intent = Intent(context, PrayerAlarmReceiver::class.java)
+        .putExtra("prayer", prayer.name)
+        .putExtra("city_name", city.name)
     val pending = PendingIntent.getBroadcast(
-        context, prayer.name.hashCode(), intent,
+        context, prayerRequestCode(prayer, city), intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, prayer.millis, pending)
+}
+
+private fun schedulePrayerNotificationsForDate(context: Context, city: City, date: LocalDate, onlyFuture: Boolean) {
+    val now = System.currentTimeMillis()
+    calculatePrayerTimesOffline(city, date)
+        .filter { !onlyFuture || it.millis > now }
+        .forEach { schedulePrayerNotification(context, it, city) }
+}
+
+private fun cancelPrayerNotifications(context: Context, city: City) {
+    val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val zone = ZoneId.of(city.timeZone)
+    val today = LocalDate.now(zone)
+    val names = listOf("الفجر", "الظهر", "العصر", "المغرب", "العشاء")
+    for (offset in -1L..7L) {
+        val date = today.plusDays(offset)
+        for (name in names) {
+            val sample = PrayerTime(name, "", date.atStartOfDay(zone).toInstant().toEpochMilli())
+            val intent = Intent(context, PrayerAlarmReceiver::class.java)
+            val pending = PendingIntent.getBroadcast(
+                context, prayerRequestCode(sample, city), intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pending != null) {
+                alarm.cancel(pending)
+                pending.cancel()
+            }
+        }
+    }
+}
+
+class PrayerBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val settings = context.getSharedPreferences("almaathen", Context.MODE_PRIVATE)
+        if (!settings.getBoolean("notifications_enabled", false)) return
+        val cityName = settings.getString("city_name", null)
+        val city = cities.firstOrNull { it.name == cityName } ?: cities.first()
+        val today = LocalDate.now(ZoneId.of(city.timeZone))
+        schedulePrayerNotificationsForDate(context, city, today, onlyFuture = true)
+        schedulePrayerNotificationsForDate(context, city, today.plusDays(1), onlyFuture = false)
+    }
 }
 
 private fun calculatePrayerTimesOffline(city: City, date: LocalDate = LocalDate.now(ZoneId.of(city.timeZone))): List<PrayerTime> {
@@ -453,8 +508,16 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
         notifications = granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
         if (!notifications) error = "لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات التطبيق في الهاتف."
     }
-    LaunchedEffect(notifications) {
+    LaunchedEffect(notifications, city) {
         localSettings.edit().putBoolean("notifications_enabled", notifications).apply()
+        val selectedCity = city ?: return@LaunchedEffect
+        val today = LocalDate.now(ZoneId.of(selectedCity.timeZone))
+        if (notifications && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            schedulePrayerNotificationsForDate(context, selectedCity, today, onlyFuture = true)
+            schedulePrayerNotificationsForDate(context, selectedCity, today.plusDays(1), onlyFuture = false)
+        } else {
+            cancelPrayerNotifications(context, selectedCity)
+        }
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while(true) { now = System.currentTimeMillis(); delay(1000) } }
@@ -545,13 +608,16 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
                                 }
                             } else {
                                 try {
-                                    schedulePrayerNotification(context, next)
-                                    error = "تمت جدولة تنبيه الصلاة القادمة."
+                                    val selectedCity = city ?: error("اختر المدينة أولاً")
+                                    val today = LocalDate.now(ZoneId.of(selectedCity.timeZone))
+                                    schedulePrayerNotificationsForDate(context, selectedCity, today, onlyFuture = true)
+                                    schedulePrayerNotificationsForDate(context, selectedCity, today.plusDays(1), onlyFuture = false)
+                                    error = "تمت جدولة تنبيهات الصلوات المتبقية واليوم التالي."
                                 } catch (_: Exception) {
                                     error = "تعذر جدولة التنبيه على هذا الجهاز."
                                 }
                             }
-                        }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Night)) { Text("جدولة تنبيه الصلاة القادمة") }
+                        }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Night)) { Text("إعادة جدولة تنبيهات الصلوات") }
                     }
                 }
             }
