@@ -718,7 +718,10 @@ private fun QuranScreen(padding: PaddingValues) {
                     modifier = Modifier.fillMaxWidth().padding(top=10.dp), textAlign = TextAlign.Center)
                 Text("المصحف كاملاً محفوظ داخل التطبيق • قراءة دون إنترنت",
                     color=Color(0xFFD7C2E8),fontSize=12.sp,
-                    modifier=Modifier.fillMaxWidth().padding(bottom=12.dp),textAlign=TextAlign.Center)
+                    modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=TextAlign.Center)
+                Text("نص القرآن: مشروع تنزيل (Tanzil) • tanzil.net",
+                    color=Color(0xFFBDAACD),fontSize=10.sp,
+                    modifier=Modifier.fillMaxWidth().padding(bottom=10.dp),textAlign=TextAlign.Center)
                 OutlinedTextField(value=searchQuery,onValueChange={searchQuery=it},modifier=Modifier.fillMaxWidth(),
                     singleLine=true,placeholder={Text("ابحث عن سورة بالاسم أو الرقم")},shape=RoundedCornerShape(18.dp),
                     colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Gold,unfocusedBorderColor=PurpleLight,cursorColor=Gold))
@@ -774,9 +777,19 @@ private fun QuranScreen(padding: PaddingValues) {
                     }
                 }
             }
+            if (selected!!.number != 1 && selected!!.number != 9) {
+                item {
+                    Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+                        color = Gold, fontSize = fontSize.sp, lineHeight = (fontSize * 1.8).sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp))
+                }
+            }
             items(ayahs, key = { it.number }) { ayah ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    Text(ayah.text, color = Cream, fontSize = fontSize.sp, lineHeight = (fontSize * 1.8).sp,
+                    val displayedText = if (selected!!.number != 1 && selected!!.number != 9 && ayah.number == 1)
+                        ayah.text.removePrefix("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ").trimStart()
+                    else ayah.text
+                    Text(displayedText, color = Cream, fontSize = fontSize.sp, lineHeight = (fontSize * 1.8).sp,
                         textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
                     Text("﴿ ${ayah.number} ﴾", color = Gold, fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
