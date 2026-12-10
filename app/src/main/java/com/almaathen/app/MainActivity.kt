@@ -160,8 +160,9 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         val settings = context.getSharedPreferences("almaathen", Context.MODE_PRIVATE)
         if (!settings.getBoolean("notifications_enabled", false)) return
         val prayer = intent.getStringExtra("prayer") ?: "الصلاة"
-        val cityName = intent.getStringExtra("city_name")
-        val city = cities.firstOrNull { it.name == cityName } ?: cities.first()
+        val cityName = intent.getStringExtra("city_name") ?: return
+        if (settings.getString("city_name", null) != cityName) return
+        val city = cities.firstOrNull { it.name == cityName } ?: return
         val nextDate = LocalDate.now(ZoneId.of(city.timeZone)).plusDays(1)
         schedulePrayerNotificationsForDate(context, city, nextDate, onlyFuture = false)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -500,7 +501,7 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var showPrevious by remember { mutableStateOf(false) }
     var notifications by remember {
-        mutableStateOf(localSettings.getBoolean("notifications_enabled", NotificationManagerCompat.from(context).areNotificationsEnabled()))
+        mutableStateOf(localSettings.getBoolean("notifications_enabled", NotificationManagerCompat.from(context).areNotificationsEnabled()) && NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
     var iqamaOffset by remember { mutableIntStateOf(context.getSharedPreferences("almaathen", Context.MODE_PRIVATE).getInt("iqama_offset", 15)) }
     var showIqamaSettings by remember { mutableStateOf(false) }
@@ -511,12 +512,18 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
     LaunchedEffect(notifications, city) {
         localSettings.edit().putBoolean("notifications_enabled", notifications).apply()
         val selectedCity = city ?: return@LaunchedEffect
+        val previousCityName = localSettings.getString("scheduled_city_name", null)
+        if (previousCityName != null && previousCityName != selectedCity.name) {
+            cities.firstOrNull { it.name == previousCityName }?.let { cancelPrayerNotifications(context, it) }
+        }
         val today = LocalDate.now(ZoneId.of(selectedCity.timeZone))
         if (notifications && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             schedulePrayerNotificationsForDate(context, selectedCity, today, onlyFuture = true)
             schedulePrayerNotificationsForDate(context, selectedCity, today.plusDays(1), onlyFuture = false)
+            localSettings.edit().putString("scheduled_city_name", selectedCity.name).apply()
         } else {
             cancelPrayerNotifications(context, selectedCity)
+            localSettings.edit().remove("scheduled_city_name").apply()
         }
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -608,11 +615,15 @@ private fun PrayerHome(padding: PaddingValues, onNavigate: (String) -> Unit) {
                                 }
                             } else {
                                 try {
-                                    val selectedCity = city ?: error("اختر المدينة أولاً")
-                                    val today = LocalDate.now(ZoneId.of(selectedCity.timeZone))
-                                    schedulePrayerNotificationsForDate(context, selectedCity, today, onlyFuture = true)
-                                    schedulePrayerNotificationsForDate(context, selectedCity, today.plusDays(1), onlyFuture = false)
-                                    error = "تمت جدولة تنبيهات الصلوات المتبقية واليوم التالي."
+                                    if (city == null) {
+                                        error = "اختر المدينة أولاً."
+                                    } else {
+                                        val selectedCity = city!!
+                                        val today = LocalDate.now(ZoneId.of(selectedCity.timeZone))
+                                        schedulePrayerNotificationsForDate(context, selectedCity, today, onlyFuture = true)
+                                        schedulePrayerNotificationsForDate(context, selectedCity, today.plusDays(1), onlyFuture = false)
+                                        error = "تمت جدولة تنبيهات الصلوات المتبقية واليوم التالي."
+                                    }
                                 } catch (_: Exception) {
                                     error = "تعذر جدولة التنبيه على هذا الجهاز."
                                 }
